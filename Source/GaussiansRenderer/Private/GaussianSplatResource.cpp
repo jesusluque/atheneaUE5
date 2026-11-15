@@ -1022,6 +1022,7 @@ void FGaussianSplatResource::InitRHI(FRHICommandListBase& RHICmdList)
 	Parameters.Positions = PositionsBuffer.SRV;
 	Parameters.Scales = ScalesBuffer.SRV;
 	Parameters.Orientations = OrientationsBuffer.SRV;
+	Parameters.RestOrientations = bSkinned && SkinRestRotationsBuffer.SRV.IsValid() ? SkinRestRotationsBuffer.SRV : OrientationsBuffer.SRV;
 	Parameters.SHAndOpacities = SHAndOpacitiesBuffer.SRV;
 
 	Parameters.Normals = NormalsBuffer.SRV;
@@ -1029,7 +1030,7 @@ void FGaussianSplatResource::InitRHI(FRHICommandListBase& RHICmdList)
 	Parameters.MetallicRoughness = MetallicRoughnessBuffer.SRV;
 
 	Parameters.ColorFlags = (SplatData.UseHighOrderSH() ? 1u : 0u) | (SplatData.bLinearizeColor ? 2u : 0u)
-		| (SplatData.bHasTransfer ? 4u : 0u);
+		| (SplatData.bHasTransfer ? 4u : 0u) | (SplatData.bNoMipFilter ? 8u : 0u);
 	Parameters.TransferDirectCount = SplatData.bHasTransfer ? SplatData.TransferDirectCount : 0u;
 	Parameters.Transfer = TransferBuffer.SRV;
 	Parameters.TransferMetallic = TransferMetallicBuffer.SRV;

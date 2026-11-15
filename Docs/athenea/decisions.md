@@ -1000,3 +1000,26 @@ so a hard surfel reaches the plugin only through USD
 
 Not done here: chunk streaming and `.athv`.
 
+## 18. A skinned cloud's harmonics, and a .athc's source antialiasing (13 Nov)
+
+- **Harmonics in the bind pose.** The colour pass read a skinned cloud's
+  harmonics along LocalView, the posed eye direction, while they are the bind
+  pose's (athenea's ctest #347, fixed there in 0aba6ebb). The resource binds
+  the skin pass's copy of the bind-pose rotations as `RestOrientations`
+  (`Orientations` itself for any other cloud) and `GSRestDirection` carries the
+  direction back by R_rest R_posed^T, with `QuatToMatrix` as the vertex factory
+  uses it. Checked by `Athenea.Frame.SkinnedTurned` (development): posed against
+  turned, mean 13.98 -> 0.001.
+- **A .athc's source antialiasing.** athenea's .athc carries what its source
+  said of Mip-Splatting's filter in page 0's padding at offset 136 (0 unsaid,
+  1 fitted without the filter, 2 with it). The importer reads it for versions
+  1 and 2 into `bNoMipFilter`, passed as `ColorFlags` bit 8, and the prepass
+  leaves the compensation off for such a cloud whatever
+  `r.Gaussians.Athenea.MipPaid` says: an .spz fitted without the filter came in
+  about 5% dark. `Athenea.Import.SourceAntialiasing`.
+- **A capture draws the splats it lists.** The engine applies a capture's
+  show-only list and hidden components in its visibility pass, which the
+  splats' pass does not go through: every splat actor was drawn into every
+  capture. `IsSplatShown` now also asks the view's `HiddenPrimitives` and
+  `ShowOnlyPrimitives` by the proxy's primitive id; the raster pass already
+  skips a proxy it refuses. `Athenea.Frame.ShowOnly`: mean 0 -> 29.7.

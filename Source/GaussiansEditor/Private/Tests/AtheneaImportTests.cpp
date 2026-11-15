@@ -120,6 +120,28 @@ bool FAtheneaImportFormats::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A .athc says what its source said of Mip-Splatting's filter (athenea's page
+// 0 source words, offset 136): an .spz fitted without it (cat.spz says
+// antialiased 0) comes in drawn without the compensation, a .ply that says
+// nothing as before. Both converted by athenea after 7a771a7a.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtheneaImportSourceAntialiasing, "Athenea.Import.SourceAntialiasing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAtheneaImportSourceAntialiasing::RunTest(const FString& Parameters)
+{
+	for (const auto& [Name, bNoMip] : { TPair<const TCHAR*, bool>(TEXT("cat_source.athc"), true),
+		TPair<const TCHAR*, bool>(TEXT("pawn_source.athc"), false) })
+	{
+		FGaussianSplatData Splats;
+		bool bRan = false;
+		AtheneaTests::Common(*this, Name, Splats, bRan);
+		if (bRan)
+		{
+			TestEqual(FString::Printf(TEXT("%s: drawn without the filter's compensation"), Name), Splats.bNoMipFilter, bNoMip);
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtheneaImportLevels, "Athenea.Import.Levels",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FAtheneaImportLevels::RunTest(const FString& Parameters)
@@ -692,6 +714,270 @@ bool FAtheneaFrameSparrowSky::RunTest(const FString& Parameters)
 		for (USkyLightComponent* O : Others)
 		{
 			O->SetVisibility(true);
+		}
+		return true;
+	}));
+	return true;
+}
+
+// A SKINNED CLOUD'S COLOUR TURNS WITH IT. skinned_sh.usda (athenea_usd_tests
+// "the Unreal plugin's skinned harmonics fixture"): 512 gaussians with
+// degree 1 harmonics drawn at random, carried by one joint that turns 60
+// degrees about (1, 2, 0.5) at time 1. Posed at time 1, it must draw what the
+// same cloud at rest draws with its actor turned by that rotation: positions,
+// shapes and colour alike. Its harmonics were read along the posed eye
+// direction, so the colour stayed where the rest pose had it (athenea's
+// ctest #347, fixed there in 0aba6ebb).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtheneaFrameSkinnedTurned, "Athenea.Frame.SkinnedTurned",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAtheneaFrameSkinnedTurned::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender() || !GEditor)
+	{
+		AddInfo(TEXT("no GPU to draw on (-nullrhi): Athenea.Frame.SkinnedTurned skipped."));
+		return true;
+	}
+	const FString Fixture = AtheneaTests::Find(*this, TEXT("skinned_sh.usda"));
+	if (Fixture.IsEmpty())
+	{
+		return true;
+	}
+	UGSplatAsset* Asset = NewObject<UGSplatAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("skinned_sh.usda imports"), AtheneaTests::Import(Fixture, Asset->Splats)) ||
+		!TestTrue(TEXT("a skeleton carries it"), Asset->Splats.IsSkinned()) ||
+		!TestTrue(TEXT("its harmonics are degree 1 and up: the colour depends on the eye"), Asset->Splats.bHasHighOrderSH))
+	{
+		return false;
+	}
+	// The file's turn, R (columns), carried into the component: M R M^T, M's
+	// columns the file's axes there.
+	const double Angle = FMath::DegreesToRadians(60.0);
+	const FVector3d A = FVector3d(1.0, 2.0, 0.5).GetSafeNormal();
+	const double c = FMath::Cos(Angle), s = FMath::Sin(Angle), t = 1.0 - c;
+	const double R[3][3] = { { t * A.X * A.X + c, t * A.X * A.Y - s * A.Z, t * A.X * A.Z + s * A.Y },
+		{ t * A.X * A.Y + s * A.Z, t * A.Y * A.Y + c, t * A.Y * A.Z - s * A.X },
+		{ t * A.X * A.Z - s * A.Y, t * A.Y * A.Z + s * A.X, t * A.Z * A.Z + c } };
+	const FVector3f Axes[3] = { Asset->Splats.FileAxisX, Asset->Splats.FileAxisY, Asset->Splats.FileAxisZ };
+	double M[3][3];
+	for (int32 Row = 0; Row < 3; Row++)
+	{
+		for (int32 Col = 0; Col < 3; Col++)
+		{
+			M[Row][Col] = Axes[Col][Row];
+		}
+	}
+	double Rc[3][3] = {};
+	for (int32 i = 0; i < 3; i++)
+	{
+		for (int32 j = 0; j < 3; j++)
+		{
+			for (int32 k = 0; k < 3; k++)
+			{
+				for (int32 l = 0; l < 3; l++)
+				{
+					Rc[i][j] += M[i][k] * R[k][l] * M[j][l];
+				}
+			}
+		}
+	}
+	// UE's matrices take row vectors: their rows are the images of the axes,
+	// Rc's columns.
+	const FMatrix Turn(FPlane(Rc[0][0], Rc[1][0], Rc[2][0], 0.0), FPlane(Rc[0][1], Rc[1][1], Rc[2][1], 0.0),
+		FPlane(Rc[0][2], Rc[1][2], Rc[2][2], 0.0), FPlane(0.0, 0.0, 0.0, 1.0));
+
+	// One actor in the world at a time: the splats' pass draws every splat
+	// actor into every capture, whatever its show-only list says, so three
+	// actors at once gave three captures of their union.
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	const double Radius = FMath::Max(Asset->Splats.GetBounds().SphereRadius * 100.0, 1.0);
+	const FVector Target = FVector::ZeroVector;
+	const FVector Eye = Target + FVector(-2.8 * Radius, 0.0, 0.6 * Radius);
+	// Each frame's render target outlives its actor, rooted until the end.
+	const auto Draw = [World, Asset, Eye, Target](float Seconds, const FQuat Rotation, const TCHAR* File,
+		TSharedRef<TObjectPtr<UTextureRenderTarget2D>> Frame)
+	{
+		TSharedRef<TObjectPtr<AGaussianSplatActor>> Actor = MakeShared<TObjectPtr<AGaussianSplatActor>>(nullptr);
+		TSharedRef<TObjectPtr<ASceneCapture2D>> Capture = MakeShared<TObjectPtr<ASceneCapture2D>>(nullptr);
+		TSharedRef<int32> Frames = MakeShared<int32>(0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([=]()
+		{
+			if (*Frames == 0)
+			{
+				AGaussianSplatActor* Spawned = World->SpawnActor<AGaussianSplatActor>();
+				Spawned->SetActorScale3D(FVector(100.0));
+				Spawned->SetActorRotation(Rotation);
+				UGaussianSplatComponent* Splats = Spawned->GaussianSplatComponent;
+				Splats->GaussianSplatAsset = Asset;
+				Splats->bSkinPlaying = false;
+				Splats->SetSkinTime(Seconds);
+				Splats->MarkRenderStateDirty();
+				*Actor = Spawned;
+				UTextureRenderTarget2D* Target2D = nullptr;
+				*Capture = AtheneaTests::NeutralCapture(World, Spawned, Eye, Target, Target2D);
+				Target2D->AddToRoot();
+				*Frame = Target2D;
+			}
+			(*Capture)->GetCaptureComponent2D()->CaptureScene();
+			if (++(*Frames) < 120)
+			{
+				return false;
+			}
+			UKismetRenderingLibrary::ExportRenderTarget(World, *Frame, AtheneaTests::Folder(), File);
+			(*Actor)->Destroy();
+			(*Capture)->Destroy();
+			return true;
+		}));
+	};
+	Asset->AddToRoot();
+	TSharedRef<TObjectPtr<UTextureRenderTarget2D>> Posed = MakeShared<TObjectPtr<UTextureRenderTarget2D>>(nullptr);
+	TSharedRef<TObjectPtr<UTextureRenderTarget2D>> Turned = MakeShared<TObjectPtr<UTextureRenderTarget2D>>(nullptr);
+	TSharedRef<TObjectPtr<UTextureRenderTarget2D>> Rest = MakeShared<TObjectPtr<UTextureRenderTarget2D>>(nullptr);
+	Draw(1.0f, FQuat::Identity, TEXT("skinned_posed_frame_test.png"), Posed);
+	Draw(0.0f, Turn.ToQuat(), TEXT("skinned_turned_frame_test.png"), Turned);
+	// And at rest, not turned: it must differ from the turned one, or the turn
+	// was not drawn and the compare says nothing.
+	Draw(0.0f, FQuat::Identity, TEXT("skinned_rest_frame_test.png"), Rest);
+
+	// The turned frame as the reference texture, through its file as Surfels'
+	// is (a target turned into a texture in place kept its sRGB gamma and
+	// tripped the texture build's assert once told it was linear).
+	TSharedRef<TObjectPtr<UTexture2D>> Reference = MakeShared<TObjectPtr<UTexture2D>>(nullptr);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Reference]()
+	{
+		*Reference = FImageUtils::ImportFileAsTexture2D(FPaths::Combine(AtheneaTests::Folder(), TEXT("skinned_turned_frame_test.png")));
+		if (*Reference)
+		{
+			(*Reference)->SRGB = false;
+			(*Reference)->UpdateResource();
+			(*Reference)->AddToRoot();
+		}
+		return true;
+	}));
+	TSharedRef<int32> Settle = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Settle]()
+	{
+		return ++(*Settle) >= 10;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Asset, Posed, Turned, Rest, Reference]()
+	{
+		if (TestTrue(TEXT("the turned frame reads back"), *Reference != nullptr))
+		{
+			const Gaussians::FFrameCompare Moved = Gaussians::CompareFrames(*Rest, *Reference);
+			const Gaussians::FFrameCompare C = Gaussians::CompareFrames(*Posed, *Reference);
+			const FString Lines = FString::Printf(TEXT("the cloud at rest against it turned: mean %.3f, p99 %u; ")
+				TEXT("posed against it turned: mean %.3f, p99 %u, max %u steps, %.2f %% over 2, %llu pixels"),
+				Moved.Mean, Moved.P99, C.Mean, C.P99, C.Max, 100.0 * C.Over2, C.Pixels);
+			AddInfo(Lines);
+			UE_LOG(LogTemp, Display, TEXT("athenea: %s"), *Lines);
+			TestTrue(TEXT("the turn shows: the rest pose differs from it turned"), Moved.bValid && Moved.Mean > 5.0);
+			if (TestTrue(TEXT("the frames compared"), C.bValid))
+			{
+				TestTrue(TEXT("the cloud is in view"), C.Pixels > 5000u);
+				// Measured 13 Nov on the 3070: mean 0.001, p99 0, max 3 with
+				// the harmonics read in the bind pose; mean 13.98, p99 95 with
+				// them read along the posed eye. The turn itself: mean 31.8.
+				TestTrue(TEXT("mean within half a step"), C.Mean <= 0.5);
+				TestTrue(TEXT("p99 within 2 steps"), C.P99 <= 2u);
+			}
+			(*Reference)->RemoveFromRoot();
+		}
+		for (UTextureRenderTarget2D* T : { Posed->Get(), Turned->Get(), Rest->Get() })
+		{
+			if (T)
+			{
+				T->RemoveFromRoot();
+			}
+		}
+		Asset->RemoveFromRoot();
+		return true;
+	}));
+	return true;
+}
+
+// A CAPTURE DRAWS THE SPLATS IT LISTS. Two splat actors in the world at once
+// -- skinned_sh.usda posed at time 1 and at rest -- each captured with only
+// itself on the show-only list: the two frames are the two poses. The splats'
+// pass drew every splat actor into every capture, so both frames were their
+// union and the same.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtheneaFrameShowOnly, "Athenea.Frame.ShowOnly",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAtheneaFrameShowOnly::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender() || !GEditor)
+	{
+		AddInfo(TEXT("no GPU to draw on (-nullrhi): Athenea.Frame.ShowOnly skipped."));
+		return true;
+	}
+	const FString Fixture = AtheneaTests::Find(*this, TEXT("skinned_sh.usda"));
+	if (Fixture.IsEmpty())
+	{
+		return true;
+	}
+	UGSplatAsset* Asset = NewObject<UGSplatAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("skinned_sh.usda imports"), AtheneaTests::Import(Fixture, Asset->Splats)))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	// Both at rest, one turned a quarter about the vertical: the two share the
+	// asset's resource, so they are told apart by their actors' transforms, not
+	// by a pose (the skin pass poses the shared resource once).
+	const auto Spawn = [&](double Yaw)
+	{
+		AGaussianSplatActor* Actor = World->SpawnActor<AGaussianSplatActor>();
+		Actor->SetActorScale3D(FVector(100.0));
+		Actor->SetActorRotation(FRotator(0.0, Yaw, 0.0));
+		UGaussianSplatComponent* Splats = Actor->GaussianSplatComponent;
+		Splats->GaussianSplatAsset = Asset;
+		Splats->bSkinPlaying = false;
+		Splats->SetSkinTime(0.0f);
+		Splats->MarkRenderStateDirty();
+		return Actor;
+	};
+	AGaussianSplatActor* Posed = Spawn(90.0);
+	AGaussianSplatActor* Rest = Spawn(0.0);
+	const double Radius = FMath::Max(Asset->Splats.GetBounds().SphereRadius * 100.0, 1.0);
+	const FVector Target = FVector::ZeroVector;
+	const FVector Eye = Target + FVector(-2.8 * Radius, 0.0, 0.6 * Radius);
+	UTextureRenderTarget2D* PosedFrame = nullptr;
+	UTextureRenderTarget2D* RestFrame = nullptr;
+	ASceneCapture2D* PosedCapture = AtheneaTests::NeutralCapture(World, Posed, Eye, Target, PosedFrame);
+	ASceneCapture2D* RestCapture = AtheneaTests::NeutralCapture(World, Rest, Eye, Target, RestFrame);
+	TSharedRef<int32> Frames = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([PosedCapture, RestCapture, Frames]()
+	{
+		PosedCapture->GetCaptureComponent2D()->CaptureScene();
+		RestCapture->GetCaptureComponent2D()->CaptureScene();
+		return ++(*Frames) >= 120;
+	}));
+	TSharedRef<TObjectPtr<UTexture2D>> Reference = MakeShared<TObjectPtr<UTexture2D>>(nullptr);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([World, RestFrame, Reference]()
+	{
+		UKismetRenderingLibrary::ExportRenderTarget(World, RestFrame, AtheneaTests::Folder(), TEXT("showonly_rest_frame_test.png"));
+		*Reference = FImageUtils::ImportFileAsTexture2D(FPaths::Combine(AtheneaTests::Folder(), TEXT("showonly_rest_frame_test.png")));
+		if (*Reference)
+		{
+			(*Reference)->SRGB = false;
+			(*Reference)->UpdateResource();
+		}
+		return true;
+	}));
+	TSharedRef<int32> Settle = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Settle]()
+	{
+		return ++(*Settle) >= 10;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, PosedFrame, Reference, Posed, Rest, PosedCapture, RestCapture]()
+	{
+		const Gaussians::FFrameCompare C = *Reference ? Gaussians::CompareFrames(PosedFrame, *Reference) : Gaussians::FFrameCompare{};
+		const FString Line = FString::Printf(TEXT("a capture of the turned actor alone against one of the other alone: mean %.3f, p99 %u"), C.Mean, C.P99);
+		AddInfo(Line);
+		UE_LOG(LogTemp, Display, TEXT("athenea: %s"), *Line);
+		// Alone, the two poses differ as the turn does (SkinnedTurned: mean 31.8).
+		TestTrue(TEXT("each capture drew its own actor alone"), C.bValid && C.Mean > 5.0);
+		for (AActor* Gone : { static_cast<AActor*>(Posed), static_cast<AActor*>(Rest), static_cast<AActor*>(PosedCapture), static_cast<AActor*>(RestCapture) })
+		{
+			Gone->Destroy();
 		}
 		return true;
 	}));

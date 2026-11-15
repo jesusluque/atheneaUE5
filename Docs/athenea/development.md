@@ -247,8 +247,21 @@ the project's `/Game/Tx/studio` cubemap, turned 180 degrees, and athenea's
 `athenea:domeVisible` off, so the dome lights the bird and is not seen
 through it), whose alpha (the bird's coverage, eroded by 3 pixels) leaves out
 the rest; the compare skips a reference pixel with an alpha under a half.
-Its bounds: mean 13, p99 56 (measured 10.4 and 45). They need a GPU, so they run without `-nullrhi` and skip themselves
-under it:
+Its bounds: mean 13, p99 56 (measured 10.4 and 45).
+`Athenea.Frame.SkinnedTurned` takes `skinned_sh.usda` (athenea's
+`athenea_usd_tests "the Unreal plugin's skinned harmonics fixture"`: degree 1
+harmonics, one joint turning 60 degrees about (1, 2, 0.5) at time 1) and
+draws it posed at time 1 against itself at rest with the actor turned by that
+rotation carried into the component (M R M^T, M the file's axes), and at rest
+unturned, which must differ (the turn: mean 31.8). Posed against turned:
+mean 0.001, p99 0, max 3 (bounds: half a step, p99 2); 13.98 and 95 with the
+harmonics read along the posed eye. It draws one actor at a time: the splats'
+pass draws every splat actor into every capture, whatever its show-only list
+says. `Athenea.Frame.ShowOnly` puts two splat actors in the world at once
+(the same fixture at rest, one turned a quarter) and captures each with only
+itself listed: the two frames must differ (measured mean 29.7; 0, the union
+of both, before the splats' pass asked the view's lists). They need a GPU,
+so they run without `-nullrhi` and skip themselves under it:
 
 ```
 UnrealEditor-Cmd.exe <project> -RenderOffscreen -unattended -ExecCmds="Automation RunTests Athenea.Frame; Quit"

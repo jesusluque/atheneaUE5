@@ -18,6 +18,7 @@ void FGaussianSplatData::CopyFrom(const FGaussianSplatData* Other)
 	FileAxisY = Other->FileAxisY;
 	FileAxisZ = Other->FileAxisZ;
 	bLinearizeColor = Other->bLinearizeColor;
+	bNoMipFilter = Other->bNoMipFilter;
 
 	bPacked = Other->bPacked;
 	PackedPositions = Other->PackedPositions;

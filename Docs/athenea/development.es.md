@@ -269,8 +269,22 @@ prim de cámara y `athenea:domeVisible` desactivado, para que la cúpula
 ilumine el pájaro y no se vea a través de él), cuyo alfa (la cobertura del
 pájaro, erosionada 3 píxeles) deja fuera el resto; la comparación salta un
 píxel de referencia con alfa por debajo de la mitad. Sus límites: media 13,
-p99 56 (medidos 10,4 y 45). Necesitan
-GPU, así que se ejecutan sin `-nullrhi` y se saltan solos con él:
+p99 56 (medidos 10,4 y 45).
+`Athenea.Frame.SkinnedTurned` toma `skinned_sh.usda` (el
+`athenea_usd_tests "the Unreal plugin's skinned harmonics fixture"` de athenea:
+armónicos de grado 1 y una articulación que gira 60 grados sobre (1, 2, 0,5)
+en el tiempo 1) y lo dibuja posado en el tiempo 1 frente a sí mismo en reposo
+con el actor girado por esa rotación llevada al componente (M R M^T, M los
+ejes del fichero), y en reposo sin girar, que debe diferir (el giro: media
+31,8). Posado frente a girado: media 0,001, p99 0, máximo 3 (límites: medio
+paso, p99 2); 13,98 y 95 con los armónicos leídos a lo largo del ojo posado.
+Dibuja un actor cada vez: la pasada de los splats dibuja todos los actores de
+splats en cada captura, diga lo que diga su lista de solo-mostrar.
+`Athenea.Frame.ShowOnly` pone dos actores de splats a la vez en el mundo (el
+mismo fixture en reposo, uno girado un cuarto) y captura cada uno con solo él
+en la lista: los dos frames deben diferir (media medida 29,7; 0, la unión de
+ambos, antes de que la pasada de los splats mirase las listas de la vista).
+Necesitan GPU, así que se ejecutan sin `-nullrhi` y se saltan solos con él:
 
 ```
 UnrealEditor-Cmd.exe <proyecto> -RenderOffscreen -unattended -ExecCmds="Automation RunTests Athenea.Frame; Quit"

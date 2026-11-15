@@ -6,11 +6,34 @@
 // 3DGS writes them (red's fifteen, then green's, then blue's).
 
 #pragma once
+#include "/Engine/Private/Quaternion.ush"   // QuatToMatrix (GSRestDirection)
 #include "GSSplatData.ush"
 
 #define GS_COLOR_HIGH_ORDER_SH 1u
 #define GS_COLOR_LINEARIZE     2u
 #define GS_COLOR_TRANSFER      4u
+#define GS_COLOR_NO_MIP        8u   // fitted without Mip-Splatting's filter: no compensation
+
+// athenea's splatRestDirection: a direction of a skinned cloud's component
+// space carried into the bind pose its harmonics were trained in, by the
+// gaussian's own turn. QuatToMatrix(q) takes a gaussian's local axes into the
+// component (as the vertex factory builds the covariance with it), so the turn
+// back is R_rest R_posed^T. A cloud no skeleton carries binds its own
+// rotations as the rest ones, and the two are the same.
+float3 GSRestDirection(uint SplatIndex, float3 v)
+{
+	if (GSResources.PackedResident != 0u)
+	{
+		return v;
+	}
+	const float4 Posed = GSResources.Orientations[SplatIndex];
+	const float4 Rest = GSResources.RestOrientations[SplatIndex];
+	if (all(Posed == Rest))
+	{
+		return v;
+	}
+	return mul(QuatToMatrix(Rest), mul(transpose(QuatToMatrix(Posed)), v));
+}
 
 // The sky on the transfer's 16 harmonics, in the file's frame (GSSkySH.usf),
 // for the primitive being drawn, its sun taken out: [16] the sun's direction
@@ -742,7 +765,7 @@ float4 GSSplatColor(uint SplatIndex, float3 LocalView, bool bViewDependent)
 			// Black, as opaque as the object's shadow there.
 			return float4(0.0f, 0.0f, 0.0f, ColorOpacity.a * GSCatcherAlpha(SplatIndex));
 		}
-		const float3 v = normalize(LocalView);
+		const float3 v = GSRestDirection(SplatIndex, normalize(LocalView));
 		const float3 d = float3(dot(v, GSResources.FileAxisX), dot(v, GSResources.FileAxisY), dot(v, GSResources.FileAxisZ));
 		// athenea's relitSplat: the lit body starts from what the splat gives
 		// off by itself.
@@ -754,7 +777,7 @@ float4 GSSplatColor(uint SplatIndex, float3 LocalView, bool bViewDependent)
 
 	if (bViewDependent && (GSResources.ColorFlags & GS_COLOR_HIGH_ORDER_SH) != 0)
 	{
-		const float3 v = normalize(LocalView);
+		const float3 v = GSRestDirection(SplatIndex, normalize(LocalView));
 		const float3 d = float3(dot(v, GSResources.FileAxisX), dot(v, GSResources.FileAxisY), dot(v, GSResources.FileAxisZ));
 		const uint Base = SplatIndex * 46u;
 		ColorOpacity.r += GSHighOrderSH(GSResources.HighOrderSH, Base + 0u, d);

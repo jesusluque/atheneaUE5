@@ -864,6 +864,17 @@ bool GSplatImporter::ImportAthc(const FString& Filename, UGSplatImportData& Impo
 		return false;
 	}
 
+	// athenea's source words, after the header and the extra header's place
+	// (athenea's Athc.cpp, SourceWords): 0 unsaid -- every file written
+	// before them holds zero there -- 1 fitted without Mip-Splatting's
+	// filter, 2 with it. A cloud from an .spz fitted without it was drawn
+	// with the compensation and came out about 5% dark.
+	uint32 SourceAntialiased = 0;
+	if (ReadAt(*File, 136, &SourceAntialiased, sizeof(SourceAntialiased)) && SourceAntialiased <= 2)
+	{
+		Splats.bNoMipFilter = SourceAntialiased == 1;
+	}
+
 	TArray<FAthcChunk> Chunks;
 	Chunks.SetNumUninitialized(H.Chunks);
 	if (!ReadAt(*File, H.ChunkTable, Chunks.GetData(), uint64(H.Chunks) * sizeof(FAthcChunk)))

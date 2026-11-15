@@ -1086,3 +1086,28 @@ guarda ninguna, así que un surfel duro solo llega al plugin por USD
 
 No hecho aquí: el streaming por chunks y `.athv`.
 
+## 18. Los armónicos de una nube con esqueleto, y el antialiasing de origen de un .athc (13 nov)
+
+- **Armónicos en la pose de reposo.** La pasada de color leía los armónicos de
+  una nube con esqueleto a lo largo de LocalView, la dirección del ojo posada,
+  cuando son los de la pose de reposo (el ctest #347 de athenea, arreglado allí
+  en 0aba6ebb). El recurso enlaza la copia de las rotaciones de reposo de la
+  pasada de skin como `RestOrientations` (`Orientations` misma para cualquier
+  otra nube) y `GSRestDirection` devuelve la dirección con R_rest R_posed^T,
+  con `QuatToMatrix` como lo usa la vertex factory. Lo comprueba
+  `Athenea.Frame.SkinnedTurned` (development): posada frente a girada, media
+  13,98 -> 0,001.
+- **El antialiasing de origen de un .athc.** El .athc de athenea lleva lo que
+  su origen decía del filtro de Mip-Splatting en el relleno de la página 0, en
+  el offset 136 (0 sin decir, 1 ajustada sin el filtro, 2 con él). El
+  importador lo lee para las versiones 1 y 2 en `bNoMipFilter`, que pasa como
+  el bit 8 de `ColorFlags`, y el prepass deja la compensación apagada para esa
+  nube diga lo que diga `r.Gaussians.Athenea.MipPaid`: un .spz ajustado sin el
+  filtro entraba un 5 % oscuro. `Athenea.Import.SourceAntialiasing`.
+- **Una captura dibuja los splats que lista.** El motor aplica la lista de
+  solo-mostrar de una captura y los componentes ocultos en su pasada de
+  visibilidad, por la que no pasa la de los splats: cada actor de splats se
+  dibujaba en cada captura. `IsSplatShown` ahora pregunta también por las
+  `HiddenPrimitives` y `ShowOnlyPrimitives` de la vista con el id de
+  primitiva del proxy; la pasada raster ya salta el proxy que rechaza.
+  `Athenea.Frame.ShowOnly`: media 0 -> 29,7.

@@ -43,7 +43,27 @@ public:
 	virtual inline FRHIUniformBuffer* GetProxyUniformBuffer() const override { return GetUniformBuffer(); }
 
 	virtual inline const FBoxSphereBounds& GetSplatBounds() const override { return GetBounds(); };
-	virtual inline bool IsSplatShown(const FSceneView* InView) const override { return IsShown(InView); };
+	// athenea: the view's own lists too. The engine applies a scene capture's
+	// show-only list and hidden components in its visibility pass, which the
+	// splats' pass does not go through: every splat actor was drawn into every
+	// capture, whatever the capture listed.
+	virtual inline bool IsSplatShown(const FSceneView* InView) const override
+	{
+		if (!IsShown(InView))
+		{
+			return false;
+		}
+		if (InView == nullptr)
+		{
+			return true;
+		}
+		const FPrimitiveComponentId Id = GetPrimitiveComponentId();
+		if (InView->HiddenPrimitives.Contains(Id))
+		{
+			return false;
+		}
+		return !InView->ShowOnlyPrimitives.IsSet() || InView->ShowOnlyPrimitives->Contains(Id);
+	};
 
 	virtual FRHIShaderResourceView* GetIndexBufferSRV() const override;
 	virtual FRHIUnorderedAccessView* GetIndexBufferUAV() const override;

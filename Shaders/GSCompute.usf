@@ -577,7 +577,8 @@ void GSPrepass(uint3 DispatchThreadId : SV_DispatchThreadID, uint3 GroupId : SV_
 			// opacity, and a capture's leaves came out twice as bright as its
 			// merges (which, over 1, are drawn as they are).
 			const float DetBefore = Covariance2D[0][0] * Covariance2D[1][1] - Covariance * Covariance;
-			const float MipPaid = MipPay != 0u ? sqrt(max(DetBefore, 0.0f) / max(Determinant, 1.0e-20f)) : 1.0f;
+			const float MipPaid = MipPay != 0u && (GSResources.ColorFlags & GS_COLOR_NO_MIP) == 0u
+				? sqrt(max(DetBefore, 0.0f) / max(Determinant, 1.0e-20f)) : 1.0f;
 
 			// athenea: a surfel drawn from the pixel's ray (SurfelOut) reaches past
 			// what the affine projection bounds where perspective stretches it:

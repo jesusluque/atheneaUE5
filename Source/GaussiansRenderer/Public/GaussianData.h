@@ -136,6 +136,13 @@ struct GAUSSIANSRENDERER_API FGaussianSplatData
 	UPROPERTY(VisibleAnywhere, Category = "Gaussians")
 	bool bLinearizeColor = false;
 
+	// athenea: the cloud was fitted WITHOUT Mip-Splatting's 2D filter (SPZ's
+	// `antialiased` 0, carried by a .athc in page 0's source words at offset
+	// 136): drawn without the filter's opacity compensation, whatever
+	// r.Gaussians.Athenea.MipPaid says, as athenea draws it.
+	UPROPERTY(VisibleAnywhere, Category = "Gaussians")
+	bool bNoMipFilter = false;
+
 	// athenea: a cloud kept as athenea's device packing (common/packing.slang)
 	// rather than as the float arrays above, which stay empty. The GPU decodes
 	// it into the same buffers when the resource is made (GSDecode.usf).

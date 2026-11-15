@@ -14,6 +14,10 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FGaussianSplatShaderResources, GAUSSIANSRENDERER_API
 	SHADER_PARAMETER_SRV(StructuredBuffer<float3>, Positions)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float3>, Scales)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, Orientations)
+	// athenea: a skinned cloud's bind-pose rotations (the skin pass writes the
+	// posed ones into Orientations), which its harmonics are read in; any
+	// other cloud binds Orientations itself here.
+	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, RestOrientations)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, SHAndOpacities)
 	// athenea: a .athc's packed arrays kept resident in place of the decoded
 	// ones (GSSplatData.ush): positions and opacity, four shape words a splat.
