@@ -5,6 +5,22 @@
 #include "MeshMaterialShader.h"
 #include "MeshDrawShaderBindings.h"
 #include "PrimitiveUniformShaderParameters.h"
+#include "Misc/EngineVersionComparison.h"
+
+// athenea: UE 5.9 names the flag for what it means (the factory reads its
+// primitive from the GPU scene) and asks the type per feature level; the
+// primitive id element lost its mobile attribute index; UseGPUScene is
+// deprecated with nothing in its place, the GPU scene being always there.
+// One source for both.
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+	#define GS_VF_GPU_SCENE_FLAG EVertexFactoryFlags::SupportsPrimitiveIdStream
+	#define GS_VF_TYPE_IN_GPU_SCENE(Type, Platform) ((Type)->SupportsPrimitiveIdStream() && UseGPUScene(Platform))
+	#define GS_VF_ADD_PRIMITIVE_ID(Stream, Elements) AddPrimitiveIdStreamElement(Stream, Elements, 0, 0)
+#else
+	#define GS_VF_GPU_SCENE_FLAG EVertexFactoryFlags::SupportsGPUScene
+	#define GS_VF_TYPE_IN_GPU_SCENE(Type, Platform) ((Type)->SupportsGPUScene(GetMaxSupportedFeatureLevel(Platform)))
+	#define GS_VF_ADD_PRIMITIVE_ID(Stream, Elements) AddPrimitiveIdStreamElement(Stream, Elements, 0)
+#endif
 
 
 IMPLEMENT_VERTEX_FACTORY_TYPE(FGaussianSplatVertexFactory, "/Plugin/StarLightGS/GSVertexFactory.ush",
@@ -16,7 +32,7 @@ IMPLEMENT_VERTEX_FACTORY_TYPE(FGaussianSplatVertexFactory, "/Plugin/StarLightGS/
 	| EVertexFactoryFlags::SupportsPositionOnly
 	//| EVertexFactoryFlags::SupportsPrecisePrevWorldPos
 	//| EVertexFactoryFlags::SupportsCachingMeshDrawCommands
-	| EVertexFactoryFlags::SupportsPrimitiveIdStream
+	| GS_VF_GPU_SCENE_FLAG
 	//| EVertexFactoryFlags::SupportsTriangleSorting
 	//| EVertexFactoryFlags::SupportsRayTracing
 	//| EVertexFactoryFlags::SupportsRayTracingDynamicGeometry
@@ -100,8 +116,7 @@ void FGaussianSplatVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInput
 void FGaussianSplatVertexFactory::ValidateCompiledResult(const FVertexFactoryType* Type, EShaderPlatform Platform,
                                                          const FShaderParameterMap& ParameterMap, TArray<FString>& OutErrors)
 {
-	if (Type->SupportsPrimitiveIdStream()
-		&& UseGPUScene(Platform)
+	if (GS_VF_TYPE_IN_GPU_SCENE(Type, Platform)
 		&& !IsMobilePlatform(Platform) // On mobile VS may use PrimtiveUB while GPUScene is enabled
 		&& ParameterMap.ContainsParameterAllocation(FPrimitiveUniformShaderParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName()))
 	{
@@ -117,7 +132,7 @@ void FGaussianSplatVertexFactory::ModifyCompilationEnvironment(
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
 	}
 
-	const bool bVFSupportsPrimtiveSceneData = Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && UseGPUScene(Parameters.Platform);
+	const bool bVFSupportsPrimtiveSceneData = GS_VF_TYPE_IN_GPU_SCENE(Parameters.VertexFactoryType, Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bVFSupportsPrimtiveSceneData);
 }
 
@@ -142,9 +157,9 @@ void FGaussianSplatVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	FVertexDeclarationElementList ElementsPosNormal;
 	//Elements.Add(FVertexElement(0, 0, VET_None, 0, 0, false));
 
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::Default, ElementsDefault, 0, 0);
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionOnly, ElementsPosOnly, 0, 0);
-	AddPrimitiveIdStreamElement(EVertexInputStreamType::PositionAndNormalOnly, ElementsPosNormal, 0, 0);
+	GS_VF_ADD_PRIMITIVE_ID(EVertexInputStreamType::Default, ElementsDefault);
+	GS_VF_ADD_PRIMITIVE_ID(EVertexInputStreamType::PositionOnly, ElementsPosOnly);
+	GS_VF_ADD_PRIMITIVE_ID(EVertexInputStreamType::PositionAndNormalOnly, ElementsPosNormal);
 
 	//all declarations are identical
 

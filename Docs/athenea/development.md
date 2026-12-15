@@ -51,7 +51,10 @@ Shaders are in `Shaders/`, mapped to `/Plugin/StarLightGS/`.
    into `Gaussians.Front` with a copy of the scene's depth; between batches
    `GSFrontSaturatePS` brings the depth of the opaque pixels to the near
    plane; `GSFrontCompositePS` puts the buffer over SceneColor and
-   `GSFrontVelocityPS` makes the scene's velocity from the nearest depth.
+   `GSFrontVelocityPS` makes the scene's velocity from the nearest depth
+   (under a temporal anti-aliasing or motion blur), and with
+   `r.Gaussians.Athenea.DepthWrite` `GSFrontDepthPS` writes that depth into
+   the scene's.
 
 The levels of detail's cut and its morph are `GSLod.ush`, included by the
 culling pass (which gaussians) and the prepass (where they are drawn).
@@ -75,7 +78,7 @@ culling pass (which gaussians) and the prepass (where they are drawn).
 | GPU decoder | `GSDecode.usf`, `FGSDecodeAtheneaCS` in `GaussianSplatResource.cpp` | athenea's packing into the float buffers the passes read, once a resource |
 | Fixes | see `decisions.md` | 5.8 build, out-of-bounds append, pre-exposure, shadow bound, bool culling, vertex factory flags, plugin content, bounds initialisation |
 | GPU stat | `GSViewExtension.cpp` | `GPU/GaussiansUnlit`, beside upstream's `GPU/GaussiansLit` |
-| Transfer | `GSColor.ush` (`GSTransferredBody`), `FGaussianSplatData::Transfer` | a TX cloud's body: albedo (1 − metallic) ⟨T_direct + T_indirect, L⟩, athenea's `transferredBody` |
+| Transfer | `GSColor.ush` (`GSTransferredFront`, `GSTransferredRadiance`), `FGaussianSplatData::Transfer` | a TX cloud's body: albedo (1 − metallic) ⟨T_direct + T_indirect, L⟩, athenea's `transferredBody` |
 | Sky projection | `GSSkySH.usf`, `FGSSkySHCS` in `GSRasterizePass.cpp` | the sky light's cubemap on 16 harmonics in a primitive's file frame, one group a TX primitive a view, before its prepass |
 | Glass | `GSLensExit`, `GSLensExitThrough`, `GSLensFarReflection`, `GSTransmittedRoughness`, the solid-glass branch in `GSTransferredRadiance` (`GSColor.ush`); slot 19 of the surface (transmission, plus 2 for a thin wall) | athenea's `splat_relight` lens, the body as its `body2`: the opaque share, then what passes, through the lens, and the far face's reflection |
 | Sharp lobes | the turn in `GSPrepass` (`GSCompute.usf`), the split in `GSTransferredRadiance` (`GSColor.ush`), the read in `GSSplatting_PS` (`GSSharpSky`); `GSSunWorldCS` in `GSSkyResidual.usf` | athenea's sharp lobe drawn per pixel: two `uint4` a splat (`OutSharpA`, `OutSharpB`) from the prepass to the raster, the sun in the world in a two-element buffer |
@@ -260,7 +263,13 @@ pass draws every splat actor into every capture, whatever its show-only list
 says. `Athenea.Frame.ShowOnly` puts two splat actors in the world at once
 (the same fixture at rest, one turned a quarter) and captures each with only
 itself listed: the two frames must differ (measured mean 29.7; 0, the union
-of both, before the splats' pass asked the view's lists). They need a GPU,
+of both, before the splats' pass asked the view's lists).
+`Athenea.Frame.Depth` draws the surfel fixture through a lens focused half a
+kilometre away, without and with `r.Gaussians.Athenea.DepthWrite`: only with
+the write are the discs two metres from the lens, and blurred (the two
+frames: mean 4.4 steps, p99 71; bound: a mean over 1). A capture of the
+scene's depth itself cannot show it: one without post-processing draws no
+unlit splat. They need a GPU,
 so they run without `-nullrhi` and skip themselves under it:
 
 ```

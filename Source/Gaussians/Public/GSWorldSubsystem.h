@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 #include "GaussianSplatClipping.h"
 
 #include "GSWorldSubsystem.generated.h"

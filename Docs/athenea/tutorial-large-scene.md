@@ -98,7 +98,7 @@ The plugin's manual has the format's details
 ## 3. The Unreal project
 
 1. **Install the plugin.** Unzip the release
-   (`atheneaUE5-<version>-UE5.8-Win64.zip`) into `<Project>/Plugins/StarLightGS`
+   (`atheneaUE5-<version>-UE5.8-Win64.zip`, or `-UE5.9-` for that engine) into `<Project>/Plugins/StarLightGS`
    and open the project. In **Edit → Plugins**, search *StarLightGS* and tick
    **Enabled** if it is not; restart when asked.
 2. **Shader model 6 only.** In `Config/DefaultEngine.ini`:
@@ -189,7 +189,8 @@ What the plugin does every frame, for every view, on the GPU:
   `LodDissolve` to a power hashed from the cell, so the place where two
   levels meet is a band and not a ring that slides over the ground.
 - **The budget.** While a view wants more than `MaxSplats` holds, its
-  threshold is raised, 1 % a frame, and eased back when there is room.
+  threshold is raised: at once when the frame wanted more than fits, 1 % a
+  frame over nine tenths, and eased back 1 % a frame under three quarters.
 - **The frustum.** Cells the view does not reach are not cut at all.
 - **Thinned.** The last step is the largest (one merged gaussian for 55), so
   it showed as a line. Before it a cell's gaussians are thinned: a fraction
@@ -243,7 +244,9 @@ UnrealEditor-Cmd.exe <Project>.uproject /Game/F_town_fly -game -LevelSequence=/G
 ## 9. The same file in athenea
 
 The `.athc` files are athenea's own, and the plugin cuts them as athenea
-does, so a shot can be checked in one against the other.
+does, so a shot can be checked in one against the other. In athenea each
+setting may be the prim's own; in the plugin each is a console variable for
+every cloud, and the primvars below are not read.
 
 | Unreal plugin | athenea |
 |---|---|

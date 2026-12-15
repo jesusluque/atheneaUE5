@@ -76,3 +76,17 @@ float4 GSFrontVelocityPS(float4 SvPosition : SV_POSITION) : SV_Target0
 	PrevClip.xy -= PrimaryView.TemporalAAJitter.zw;
 	return EncodeVelocityToTexture(float3(ClipPos - PrevClip.xy, DeviceZ - PrevClip.z));
 }
+
+// The nearest showing splat's depth written into the scene's
+// (r.Gaussians.Athenea.DepthWrite): what is drawn after the splats -- depth of
+// field, a temporal filter's reprojection, motion blur -- then finds them
+// where they are, not the background behind them.
+void GSFrontDepthPS(float4 SvPosition : SV_POSITION, out float OutDepth : SV_Depth)
+{
+	const float DeviceZ = FrontNearest.Load(int3(SvPosition.xy, 0));
+	if (DeviceZ <= 0.0f)
+	{
+		discard;
+	}
+	OutDepth = DeviceZ;
+}

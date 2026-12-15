@@ -3,7 +3,7 @@
 Copyright (c) 2026 jesus luque.
 
 A fork of StarLightGS (CoSTAR National Lab, MIT, upstream 8720289) that plays
-athenea's gaussian clouds in Unreal Engine 5.7+. The upstream licence stays in
+athenea's gaussian clouds in Unreal Engine 5.8 and 5.9. The upstream licence stays in
 `LICENSE`; files written here carry the header above.
 
 ## What upstream gives
@@ -58,8 +58,8 @@ order:
    - Decoding to the buffers happens on the GPU where it is arithmetic on
      data. The CPU only reads the file.
 4. **Levels of detail and streaming:** athenea's merge tree (`lodTree`) and
-   the per-frame cut. This comes later; upstream has a hard 5M a view and 8.39M
-   a component.
+   the per-frame cut. The cut is done (operations §4.4, decisions §14);
+   streaming is not (every chunk is in the asset).
 5. **Relit mode from exact materials:** mesh2splat's base colour, normal,
    roughness and metal, through upstream's GBuffer path. Shadows from athenea's
    translucent cloud shadow maps would replace the opaque VSM blobs.

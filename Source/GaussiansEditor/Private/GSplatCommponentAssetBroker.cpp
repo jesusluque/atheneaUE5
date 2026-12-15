@@ -4,7 +4,7 @@
 #include "GSplatCommponentAssetBroker.h"
 
 #include "GSplatAsset.h"
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 
 
 UClass* FGSplatCommponentAssetBroker::GetSupportedAssetClass()

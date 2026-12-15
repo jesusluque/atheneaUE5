@@ -4,7 +4,7 @@
 #include "Builders/CubeBuilder.h"
 #include "Builders/TetrahedronBuilder.h"
 
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 
 #include "GaussianSplatClippingVolume.h"
 #include "GSClippingVolumeRebuildService.h"

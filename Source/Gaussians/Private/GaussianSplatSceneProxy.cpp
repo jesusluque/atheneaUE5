@@ -1,7 +1,7 @@
 #include "GaussianSplatSceneProxy.h"
 
 #include "GaussiansRenderer.h"
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 #include "GaussianSplatResource.h"
 #include "GaussianSplatVertexFactory.h"
 

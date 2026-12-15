@@ -193,7 +193,7 @@ FGSLodCut GSLodCutOf(const IGaussianSplatInterface& Proxy, const FViewInfo& View
 	// projection's y scale).
 	FGSLodCut Cut;
 	Cut.EyeLocal = FVector3f(Proxy.GetSplatLocalToWorld().InverseTransformPosition(ViewInfo.ViewMatrices.GetViewOrigin()));
-	Cut.PixelsPerUnit = 0.5f * float(ViewInfo.ViewRect.Height()) * float(ViewInfo.ViewMatrices.GetProjectionMatrix().M[1][1]);
+	Cut.PixelsPerUnit = 0.5f * float(ViewInfo.ViewRect.Height()) * float(ViewInfo.ViewMatrices.GetViewToClip().M[1][1]);
 	Cut.Threshold = FMath::Max(CVarAtheneaLodPixels.GetValueOnRenderThread(), 0.0f);
 	const float Sweep = CVarAtheneaLodSweep.GetValueOnRenderThread();
 	if (Sweep != 0.0f && ViewInfo.Family != nullptr)
@@ -221,13 +221,13 @@ FGSLodCut GSLodCutOf(const IGaussianSplatInterface& Proxy, const FViewInfo& View
 	// The view's four side planes in the primitive's local space: a point p
 	// goes to view space as p * (LocalToWorld * View), +z forward; inside is
 	// |x| <= z tx and |y| <= z ty.
-	const FMatrix& Projection = ViewInfo.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& Projection = ViewInfo.ViewMatrices.GetViewToClip();
 	const int32 FrustumMode = CVarAtheneaLodFrustum.GetValueOnRenderThread();
 	Cut.bFrustum = (FrustumMode == 1 || (FrustumMode == 2 && !Proxy.CastsSplatShadow())) && ViewInfo.IsPerspectiveProjection()
 		&& Projection.M[0][0] > 0.0 && Projection.M[1][1] > 0.0;
 	if (Cut.bFrustum)
 	{
-		const FMatrix ToView = Proxy.GetSplatLocalToWorld() * ViewInfo.ViewMatrices.GetViewMatrix();
+		const FMatrix ToView = Proxy.GetSplatLocalToWorld() * ViewInfo.ViewMatrices.GetWorldToView();
 		const double Tx = 1.1 / Projection.M[0][0];
 		const double Ty = 1.1 / Projection.M[1][1];
 		const double Normals[4][3] = { { -1.0, 0.0, Tx }, { 1.0, 0.0, Tx }, { 0.0, -1.0, Ty }, { 0.0, 1.0, Ty } };

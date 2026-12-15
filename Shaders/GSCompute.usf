@@ -969,6 +969,8 @@ uint SharpIn;
 Buffer<uint4> VS_Surfel;
 uint SurfelIn;
 StructuredBuffer<float4> SunWorld;
+// athenea: how a front-to-back splat gives its pixel a depth (GSSplatting_PS).
+float FrontDepthStochastic;
 
 struct FOutVertex
 {
@@ -1230,7 +1232,14 @@ FRTOut GSSplatting_PS(FOutVertex Input)
 	// Front to back the nearest splat that shows gives the pixel its
 	// velocity: its depth is kept (the blend takes the nearest), and the
 	// velocity made from it once, over the screen (GSFront.usf).
-	Output.Velocity = Alpha > 0.02f ? float4(Input.DeviceZ, 0.0f, 0.0f, 0.0f) : float4(0.0f, 0.0f, 0.0f, 0.0f);
+	// FrontDepthStochastic: a splat gives the pixel its depth as often as it
+	// covers it (a number a pixel a frame, turned by the splat's own depth so
+	// that two splats over a pixel do not share it), which a temporal filter
+	// averages; else every splat over a fiftieth does.
+	const float Pick = FrontDepthStochastic > 0.5f
+		? frac(InterleavedGradientNoise(Input.Position.xy, float(View.StateFrameIndexMod8)) + Input.DeviceZ * 4099.0f)
+		: 0.02f;
+	Output.Velocity = Alpha > Pick ? float4(Input.DeviceZ, 0.0f, 0.0f, 0.0f) : float4(0.0f, 0.0f, 0.0f, 0.0f);
 #else
 	Output.Velocity = EncodeVelocityToTexture(Velocity);
 #endif

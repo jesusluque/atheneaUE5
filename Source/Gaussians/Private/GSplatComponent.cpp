@@ -1,4 +1,4 @@
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 
 #include "GameplayTagsManager.h"
 #include "GaussianSplatSceneProxy.h"

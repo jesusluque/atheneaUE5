@@ -12,7 +12,7 @@ que se midió, en `decisions.es.md`.
 
 | Qué | Valor | Por qué |
 |---|---|---|
-| Unreal Engine | 5.8.4 (build del launcher) | la versión contra la que se compila y se prueba |
+| Unreal Engine | 5.8.4 o 5.9.0 (builds del launcher) | las versiones contra las que se compila y se prueba (5.9: decisions §20) |
 | Plataforma | Win64 | el único target compilado hasta ahora |
 | RHI | DirectX 12, shader model 6 | el prepass enlaza 10 UAVs; SM5 permite 8 |
 | Compilador | Visual Studio Build Tools 2022 (17.14) | lo que usa el UnrealBuildTool de UE 5.8 |
@@ -33,6 +33,8 @@ paquete:
   -Plugin="<checkout>\StarLightGS.uplugin" -Package="<out>" -TargetPlatforms=Win64 -Rocket
 ```
 
+- Para UE 5.9 es la misma orden con el `RunUAT.bat` de ese motor; el código
+  es uno para los dos.
 - Tarda unos 20 segundos en un portátil de 10 núcleos una vez que existen los
   intermedios propios del motor.
 - El paquete contiene `Binaries`, `Content`, `Resources`, `Shaders`, `Source`
@@ -44,8 +46,9 @@ paquete:
 ## 3. Instalación en un proyecto
 
 Una release en GitHub (github.com/jesusluque/atheneaUE5/releases) lleva el
-paquete compilado para Windows (`atheneaUE5-<versión>-UE5.8-Win64.zip`, UE
-5.8, Win64), una versión por etiqueta `v<versión>`. Descomprimido, es la
+paquete compilado para Windows, uno por motor
+(`atheneaUE5-<versión>-UE5.8-Win64.zip` y `...-UE5.9-Win64.zip`), una versión
+por etiqueta `v<versión>`. Un paquete no lleva símbolos de depuración. Descomprimido, es la
 carpeta del paquete; está compilado solo para Windows, y otra plataforma lo
 compila desde el código como en la sección 2.
 
@@ -212,8 +215,9 @@ modo que solo se ven las hojas. Los bounds salen de la cabecera.
 
 También se leen el material y la transferencia de una nube TX, cuando la
 transferencia es una que el plugin dibuja (16 o 9 valores directos, con o sin
-la mitad indirecta y el campo: 112, 64, 16, 84, 36, 9 valores; una
-transferencia zonal de 10 no se dibuja): `MATL` (la normal, metallic,
+la mitad indirecta y el campo: 112, 64, 16, 84, 36, 9 valores; o una
+transferencia zonal de 10, decodificada en registros de 9 con sus valores
+primero, como los lee `GSZonalTransfer`): `MATL` (la normal, metallic,
 roughness, los bits de Schlick y de roughness del material, los lobes),
 `SHAD` (celdas de 16 × 16 o 32 × 32) y `TXDI`, `TXIN`, `TXFD` en cualquiera de
 las codificaciones o como CPCA (codificación 3, los clusters de la
@@ -224,8 +228,9 @@ modo que la nube se reilumina bajo el sky light como describe el §6. No se
 lee la curvatura de un fichero de versión 2 (la v2 de athenea y la de la web
 usan el bit de flag 6 para cosas distintas).
 
-No se leen: los niveles fusionados, `LODS`, `LODE`, `LODM`, `OCCL`,
-`SKIN`, el esqueleto y el tier compacto. Una nube mucho menor que el plano
+No se leen: `LODS`, `LODE`, `LODM`, `OCCL` y el tier compacto. Los niveles
+fusionados (bloques de tipo 0) sí se leen (abajo), y también el `SKIN` de una
+nube con esqueleto y su esqueleto `ATSK` (§6.0.1). Una nube mucho menor que el plano
 cercano de 10 cm de UE (las piezas web del peón: un peón de ajedrez de unos
 10 cm de alto) se coloca mejor con la escala del actor, para que una cámara
 que la encuadre quede más allá de ese plano.
@@ -241,7 +246,7 @@ layout de athenea).
 Todavía no se lee: la radiancia emitida (bit 2), las normales de una nube sin
 transferencia, ni la curvatura y los tamaños de LoD (bit 6).
 
-**Niveles de detalle** (versiones 1 y 2, las de athenea). Los niveles
+**Niveles de detalle** (versiones 1 y 2, las de athenea; la de la versión 3, abajo). Los niveles
 fusionados se leen con los splats: los grupos de cada nivel siguen a los
 splats en el asset, decodificados en la GPU como ellos, con dos palabras cada
 uno (el código de celda del octree y el nivel de un grupo; el grupo del nivel
@@ -261,7 +266,9 @@ niveles se recorta en cada frame, tenga o no volúmenes de recorte.
 | `r.Gaussians.Athenea.LodDissolve` | `2` | cada grupo fusionado pasa a sus hijos con su propio umbral, `LodPixels` por esto elevado a h − ½ (h un hash de su celda y nivel, el de un nodo de árbol de su índice), así que el borde del corte se reparte en una banda de distancias en vez de deslizarse por la escena como un solo anillo; ninguna gaussiana se dibuja dos veces ni falta, y el detalle medio es el de `LodPixels`. `1` es el corte de athenea |
 | `r.Gaussians.Athenea.LodBudget` | `1` | `1` sube `LodPixels` en una vista mientras sus frames piden más splats de los que caben en `r.Gaussians.MaxSplats` (§4.5.4); `0` mantiene el umbral fijado y deja fuera el exceso |
 | `r.Gaussians.Athenea.LodMorph` | `2` | por encima de 1, una gaussiana se dibuja hacia su grupo padre mientras al padre le falta menos de este número de umbrales propios para dibujarse, del todo en uno (el `--lod-morph` de athenea): posición, escalas, rotación y color, con la opacidad conservando su masa. Con `LodThin` activo (por defecto) es solo de los niveles fusionados, que no suaviza; sin él, suaviza los splats que mueve. Hasta 1 no hay morph |
-| `r.Gaussians.Athenea.FrontToBack` | `8` | N (hasta 16) dibuja los splats sin iluminar de delante a atrás en un buffer propio, en N lotes cada uno el doble del anterior; tras cada lote, los píxeles ya opacos se cierran a lo que los lotes siguientes dibujarían detrás, y el buffer va sobre la escena. La imagen es la misma; 8 es lo más rápido medido. Con un anti-aliasing temporal se escribe también la velocidad del splat visible más cercano. `0` dibuja de atrás a delante |
+| `r.Gaussians.Athenea.FrontToBack` | `8` | N (hasta 16) dibuja los splats sin iluminar de delante a atrás en un buffer propio, en N lotes cada uno el doble del anterior; tras cada lote, los píxeles ya opacos se cierran a lo que los lotes siguientes dibujarían detrás, y el buffer va sobre la escena. La imagen es la misma; 8 es lo más rápido medido. Con un anti-aliasing temporal o motion blur se escribe también la velocidad del splat visible más cercano. `0` dibuja de atrás a delante |
+| `r.Gaussians.Athenea.FrontDepth` | `0` | qué profundidad guarda un píxel de splats dibujados de delante atrás, para la velocidad de la escena y `DepthWrite`: `0` la del splat más cercano que cubre el píxel en más de un cincuentavo; `1` estocástica, un splat da su profundidad tantas veces como cubre el píxel (un número por píxel y frame), para que la promedie un filtro temporal |
+| `r.Gaussians.Athenea.DepthWrite` | `0` | `1` escribe la profundidad de los splats dibujados de delante atrás en la de la escena antes del post-proceso, de modo que el depth of field, la reproyección de un antialiasing temporal y el motion blur encuentran los splats donde están y no el fondo de detrás. Necesita el segundo target que la velocidad; el motion blur la necesita (7.3); le cuesta al raster un tercio más en el vuelo de la ciudad (decisiones §19) |
 | `r.Gaussians.Athenea.LodFrustum` | `2` | el corte de una vista deja fuera las celdas del octree que su frustum no alcanza (una décima más ancho que la imagen, cada celda ampliada en arista y media), así el prepass recorre lo que la vista muestra. Los pases de sombras dibujan la misma lista: `2` lo hace en las nubes que no proyectan sombra, `1` en todas (cuyas sombras las proyecta entonces solo lo que la vista muestra), `0` en ninguna |
 | `r.Gaussians.Athenea.LodGroupState` | `1` | cada grupo del nivel más fino se juzga una vez por vista y sus splats leen el resultado; `0` hace que cada splat juzgue la celda de su grupo (el mismo corte, de 1,5 a 2 ms más lento en una nube de 106 M) |
 | `r.Gaussians.Athenea.LodGroupRuns` | `1` | un `.athc` (versiones 1 y 2) se corta recorriendo sus grupos: un grupo fusionado que se dibuja escribe su propio índice, y un grupo del nivel más fino cuyos splats se dibujan escribe el tramo de ellos (los splats van en el orden de sus grupos). Se usa donde solo los niveles recortan la nube (sin volumen de clipping); `0` recorre cada splat |
@@ -338,6 +345,21 @@ cola de CORE (el grupo más fino de un splat, la celda del octree de un grupo)
 y el nivel de su bloque (`GSAthc3LodCS`), en cualquiera de las codificaciones
 de CORE. Un fichero versión 3 con esqueleto se dibuja solo con sus splats: sus
 niveles no se leen (lo dice el log de la importación).
+
+**A qué alcanzan los ajustes de los niveles.** Todo ajuste de nivel de
+detalle es una variable de consola, global a toda nube y vista: ningún actor,
+componente ni asset tiene uno propio (los `primvars:athenea:lod:*` por prim de
+athenea no se leen). El asset solo dice cuántos niveles lleva (`LodLevels`,
+§5). `LodPixels` por debajo de 0 es 0, y 0 apaga también `LodGroupRuns` y
+`LodGroupState`; `LodDissolve` es al menos 1; `LodThinLeast` se mantiene entre
+1/1024 y 1. Una nube con esqueleto, de cualquier formato, USD incluido, se
+corta a sus splats solos (umbral 0, sin adelgazar, sin morph, dissolve 1),
+porque sus grupos fusionados no llevan influencias. La prueba del frustum
+(`LodFrustum`) solo actúa en una vista en perspectiva; una ortográfica se
+corta entera. Una nube sin niveles (una nube `.ply`, `.splat`, `.spz`, `.sog`,
+glTF o USD, o un `.athc` escrito sin ellos) dibuja todas sus gaussianas:
+`LodBudget` no puede aligerarla, y pasado `r.Gaussians.MaxSplats` sus splats
+se descartan.
 
 Lo que falta de los niveles: el streaming (todos los chunks están en el asset;
 no se carga nada según lo pida el corte) y las guardas del árbol paginado (la
@@ -517,10 +539,12 @@ millones) acota los splats dibujados en un frame, no la escena. Por encima,
 los splats de las nubes dibujadas al final se quedaban fuera, así que faltaban
 partes enteras de una escena grande hasta que la vista pedía menos. Ahora el
 corte mantiene el frame dentro: `r.Gaussians.Athenea.LodBudget` (1 por
-defecto) sube `LodPixels` en una vista cuyo último frame pidió más del 85 % de
-los buffers, por la raíz cuadrada del exceso (los splats que manda un corte
-van como el inverso del cuadrado de su umbral), y lo vuelve a bajar un 3 % por
-frame, hasta el valor fijado, cuando un frame pide menos del 60 %. El factor
+defecto) sube `LodPixels` en una vista por un factor propio, según lo que su último
+frame pidió frente a los buffers (`GSLodBudgetCS`): por encima de todos, de
+golpe por la raíz cuadrada de pedido/0,85, por 1,02 (los splats que manda un
+corte van como el inverso del cuadrado de su umbral); por encima de nueve
+décimas, un 1 % por frame; por debajo de tres cuartos, de vuelta un 1 % por
+frame. El factor se queda entre 1 (el valor fijado) y 1024. El factor
 vive en el dispositivo, uno por vista; solo cuenta cuando las nubes tienen más
 que `MaxSplats`, y solo actúa en nubes con niveles de detalle. El primer frame
 o dos de una vista que se desborda aún dejan splats fuera. `LogSplats`
@@ -558,7 +582,7 @@ Los errores y avisos van a la categoría `LogGSplatEditor`.
 | `the section table is cut short.` / `the block index is cut short.` / `no CORE section.` / `CORE of <w> words a splat, where 9 were due.` | las tablas de un fichero de versión 3, rotas |
 | `section <s> in encoding <e>, compression <c>, which this does not read.` | una sección que se lee aquí almacenada como las pasadas compactas, como CPCA fuera de la transferencia o con una compresión distinta de gzip |
 | `a block's section <s> holds <n> bytes where <m> were due.` / `a block runs past the file.` / `a block's section <s> does not gunzip to its <n> bytes.` | un bloque cortado o roto |
-| `its chunks or pages hold <n> splats where the header says <m>.` / `<n> chunks, more than one dispatch takes.` | los bloques no suman lo que dice la cabecera, o son más de 65 535 |
+| `its chunks or pages hold <n> splats where the header says <m>.` / `<n> blocks, more than one dispatch takes, or past 4 GB.` | los bloques no suman lo que dice la cabecera, o son más de 65 535, o el fichero y la memoria de trabajo del decodificador pasan de 4 GB |
 | `a header that does not add up (...)` | los recuentos de la cabecera del `.athc` se contradicen |
 | `the chunk table is cut short.` / `chunk <c> is cut short.` | el fichero termina antes de tiempo |
 | `chunk <c> holds <n> splats, where <m> were due.` | el recuento de un chunk difiere del que implica la cabecera |
@@ -598,6 +622,27 @@ Se muestran en el asset bajo **Gaussians**:
 | `bLinearizeColor` | no | el color es sRGB display-referred; la GPU aplica la curva sRGB después de sumar los armónicos |
 | `bPacked` | no | el asset conserva el empaquetado de athenea (un `.athc`); los arrays float están vacíos y la GPU lo decodifica |
 | `bHasNormals` / `bUseNormals`, `bHasMetallicRoughness` / `bUseMetallicRoughness` | como arriba | las entradas del modo iluminado de upstream |
+| `bNoMipFilter` | no | la nube se ajustó sin el filtro 2D de Mip-Splatting (`antialiased` 0 de SPZ, que un `.athc` guarda en las palabras de origen de la página 0): se dibuja sin la compensación de opacidad del filtro, diga lo que diga `r.Gaussians.Athenea.MipPaid` (§4.4) |
+| `bHasTransfer`, `bTransferZonal` | no | la transferencia de una nube TX, y si es zonal (§6.1) |
+| `bShadowCatcher`, `bLightCatcher` | no | un shadow catcher o un light catcher (§6.0.5) |
+| `GlassIor` | sí, por defecto 0 | el índice de refracción de sus gaussianas que transmiten: por encima de 1 son un vidrio sólido que dibuja la lente. Un `.athc` no lo guarda; para uno, se pone aquí |
+| `LodLevels` | no | los niveles de detalle fusionados que lleva; 0: ninguno, se dibujan todas las gaussianas (§4.4) |
+| `LightLayerNames`, `LightLayerDefaults` | no | sus grupos de lámparas y el nivel en que la escena deja cada uno (§6.0.2) |
+| `SkinJoints`, `SkinTimes` | no | las articulaciones de una nube con esqueleto y los tiempos de muestra de su clip (§6.0.1) |
+| `CryptoNames`, `CryptoHashes` | no | los prims que nombran sus ids de Cryptomatte (§6.0.6) |
+| `Edit` | no | la edición que la escena puso sobre la nube (`AtheneaSplatEditAPI`), en centímetros locales: se dibuja salvo que esté activa la edición propia del componente (§6.0.3) |
+| `bVolume` | no | una nube volumétrica (un medio, §4.3) |
+
+Bajo **Gaussians | Volume**, todos editables, las constantes de un medio con los nombres de athenea (§4.3):
+
+| Ajuste | Por defecto | Significado |
+|---|---|---|
+| `VolumeDensityScale` | `1` | densidad a extinción por unidad de longitud del fichero |
+| `VolumeAlbedo` | `0.8, 0.8, 0.8` | el albedo de dispersión, por el de cada gaussiana |
+| `VolumeEmission` | `0, 0, 0` | radiancia de la parte que absorbe: el medio emite (1 − albedo) por ella |
+| `VolumeAnisotropy` | `0`, de −0,99 a 0,99 | la g de Henyey-Greenstein: 0 dispersa igual en todas direcciones, hacia 1 hacia delante |
+| `VolumeEmissionScale` | `0` | una gaussiana brilla como un cuerpo negro a su temperatura por esto (0: sin fuego) |
+| `VolumeTemperatureScale`, `VolumeTemperatureOffset` | `1`, `0` | kelvin por unidad de la temperatura del fichero, y kelvin que se le suman |
 
 ## 6. Lo que se dibuja
 
@@ -663,6 +708,22 @@ splats reciben las sombras de UE solo cuando están reiluminados (la ruta de
 upstream). Las sombras translúcidas son la propuesta 108 de
 athenea-research, sin hacer.
 
+**Scene captures.** Un *Scene Capture 2D* o *Cube* dibuja los actores de
+splats que nombra su lista *Show Only* (con *Primitive Render Mode* puesto a
+usar esa lista) y ninguno de sus *Hidden*, como hace con cualquier otro
+primitivo.
+
+**El color de una nube con esqueleto.** Sus armónicos se evalúan en la pose
+de bind: la dirección de vista se devuelve por la rotación posada de cada
+splat, así que una nube posada muestra el color que muestra athenea en la
+misma pose.
+
+**Una fuente ajustada sin el filtro de Mip-Splatting.** Un asset con
+`bNoMipFilter` (§5; un `.athc` de versión 1 o 2 cuya fuente lo dijo, como un
+`.spz` con `antialiased` 0) se dibuja sin la compensación de opacidad del
+filtro, diga lo que diga `r.Gaussians.Athenea.MipPaid`, como lo dibuja
+athenea.
+
 ### 6.0 Secuencias
 
 Un componente reproduce una lista de assets como secuencia (*Gaussian Splats |
@@ -679,7 +740,8 @@ fuego renderizados desde la línea de comandos en 36 s).
 Cada frame es su propio asset en la
 GPU; el componente cambia cuál dibuja. `Tools/athenea/setup_sequence.py`
 importa una carpeta de frames en uno, y `capture_sequence.py` renderiza
-frames suyos (§7.1).
+frames suyos (§7.1), y `orbit_sequence.py` gira una cámara alrededor con su
+tasa de frames medida (§7.5).
 
 ### 6.0.1 Una nube que lleva un esqueleto
 
@@ -727,13 +789,14 @@ al grupo. En el dispositivo una capa es una palabra por gaussiana (RGB9E5 por
 El SplatEdit de athenea (`AtheneaSplatEditAPI`), regla por regla, sobre una
 nube: los filtros dondequiera que esté el volumen (opacidad por debajo de
 `MinOpacity`, escala mayor por encima de `MaxScale` en centímetros: fuera), y
-luego una caja de semiejes `Size` o una esfera de radio `Size.X` alrededor de
-`Centre`, en centímetros locales del componente. `Keep` quita lo de fuera,
-`Remove` lo de dentro, `Grade` nada; `bInvert` invierte la prueba. Lo que queda
+luego una caja de semiejes `Size` o, con `bSphere`, una esfera de radio
+`Size.X` alrededor de `Centre`, en centímetros locales del componente. `Mode`
+(`Grade` por defecto): `Keep` quita lo de fuera, `Remove` lo de dentro, `Grade`
+nada; `bInvert` invierte la prueba. Lo que queda
 dentro tiene su opacidad por `Opacity` (fuera por debajo de 1/255) y su color,
 en luz lineal, por `Tint` × `Brightness`, y luego interpolado desde su
-luminancia Rec.709 por `Saturation`. El `Edit` del componente (*Gaussian Splats
-| Edit*), cuando está `bActive`, sustituye al que traía el stage (el `Edit` del
+luminancia Rec.709 por `Saturation`. El `Edit` del componente
+(*Gaussian Splats | Edit*), cuando está `bActive`, sustituye al que traía el stage (el `Edit` del
 asset). Los volúmenes de recorte (§6) son los de UE y siguen aplicándose.
 
 ### 6.0.4 Emisión
@@ -954,18 +1017,21 @@ assets para un nivel con un actor de splats: una secuencia cuya cámara de cine
 da una vuelta alrededor de la nube, y una configuración que escribe PNG en
 `shots/mrq_<NOMBRE>`.
 
-Un splat no escribe velocidades, así que el antialiasing temporal del motor y
-el motion blur lo emborronan cuando la cámara se mueve: con la configuración
-por defecto (TAA, una muestra temporal), una cámara que gira 15 grados por
-frame dibujó la rejilla de la Corvette como estelas horizontales. Por
-separado (`setup_mrq.py ... taa-noblur` y `none-blur`), el TAA solo dibuja un
-splat en movimiento dos veces, la copia del historial junto a la del frame, y
-el motion blur solo lo estira: las velocidades que escriben los splats todavía
-no son las que esperan ninguno de los dos. Hay que
-forzar el antialiasing a *None*, tomar muestras espaciales en su lugar
-(`spatial_sample_count`, 4 aquí) y poner `r.MotionBlurQuality 0` en las
-variables de consola de la configuración (`setup_mrq.py ... none`): los
-mismos frames salen nítidos. Hay que mantener frames de calentamiento (8 aquí)
+Los splats dibujados de delante atrás dan a la escena la velocidad del más
+cercano que se ve (el movimiento de la cámara), así que el antialiasing
+temporal del motor ya no dibuja dos veces un splat en movimiento: una cámara
+que gira 15 grados por frame alrededor del jardín, con TSR (`setup_mrq.py ...
+taa-noblur`), queda a 35,1 dB de los mismos frames sin antialiasing temporal
+y con 8 muestras espaciales (`none`), igual que girando 3,75 grados (35,3
+dB), y dos renders suyos difieren menos entre sí que de uno con la
+profundidad escrita (11 dic, decisiones §19). El motion blur necesita además
+la profundidad de los splats: sin ella toma un splat por el fondo quieto de
+detrás y arrastra estelas por el frame; con `r.Gaussians.Athenea.DepthWrite
+1` desenfoca los splats donde están. `setup_mrq.py` la pone en los modos que
+conservan el motion blur (`taa`, `none-blur`); una configuración hecha a mano
+la necesita entre sus variables de consola, o `r.MotionBlurQuality 0`. Un
+splat que se mueve por sí mismo (un actor, un esqueleto, una secuencia) sigue
+teniendo solo la velocidad de la cámara. Hay que mantener frames de calentamiento (8 aquí)
 para que el cielo con el que se ilumina una nube TX esté proyectado antes de
 escribir el primer frame, y fijar la exposición como en 7.1, porque las dos
 configuraciones expusieron el mismo frame de forma distinta.
@@ -1015,6 +1081,40 @@ la BenchCamera de un nivel en una pose para medir en -game.
 rotación, no un espejo) y las devuelve al rango de Z que tenían, para
 capturas cuyo arriba salió como -Z: una escena que solo se ve desde abajo, o
 follaje de cerca esté donde esté la cámara, lo es.
+
+### 7.5 Una órbita alrededor de una secuencia, con su tasa de frames
+
+`Tools/athenea/orbit_sequence.py LEVEL NAME SECONDS RESX RESY [DEGREES]` gira
+una cámara alrededor de una secuencia de nubes (un nivel que hizo
+`setup_sequence.py`, 6.0):
+
+- `/Game/Mrq/Seq_NAME`, a 30 fps y de SECONDS de duración (0: la de la
+  secuencia, sus frames entre `SequenceFramesPerSecond`). Su cine camera (60
+  grados de ancho) gira DEGREES (por defecto 120), con entrada y salida
+  suaves, alrededor de los límites del componente tal como se carga el nivel
+  (el último frame, el mayor), a 2,6 de sus radios y medio radio por encima,
+  desde −x.
+- El `SequenceTime` del componente lleva claves de 0 a SECONDS, con su
+  reproducción propia apagada, así que el frame k del plano muestra la nube
+  del tiempo k / 30.
+- Un sequence actor en LEVEL reproduce el plano al empezar el nivel, en bucle.
+- `/Game/Mrq/Cfg_NAME`: PNG a RESX x RESY en `shots/mrq_NAME`, sin AA ni
+  motion blur, 8 frames de calentamiento.
+
+**Medido.** LEVEL en `-game -benchmark -fps=30` con el CSV profiler (7.2):
+pasos fijos, así que la fila k + 1 del CSV es el frame k del plano módulo su
+longitud (la fila 0 es la carga).
+
+**Dibujado.** `Tools/athenea/fps_overlay.py CSV FRAMES_DIR OUT_DIR "CAPTION"
+[--loop N]` dibuja sobre los frames de MRQ el contador (se refresca cada 8
+frames), el tiempo de GPU por frame, la tasa a lo largo de todo el plano con
+un cursor, y el pie, escalados a la altura de los frames. La tasa de un frame
+es las 61 filas a su alrededor entre su tiempo de reloj: los frames llegan en
+ráfagas cerradas por una parada, y una ventana más corta cuenta una ráfaga
+como cientos por segundo. Con `--loop N` (la ejecución repitió un plano de N
+frames) cada frame toma la mediana de las vueltas después de la primera, en
+la que aún se llenan las páginas y las cachés. Escribe los frames, `fps.json`
+(`f`, `fps`, `gpu` por frame) e imprime la mediana. Necesita Pillow.
 
 ## 8. Unreal MCP (opcional)
 

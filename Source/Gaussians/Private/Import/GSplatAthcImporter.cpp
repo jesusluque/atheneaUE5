@@ -633,7 +633,7 @@ namespace GSplatAthc3
 
 		const FString TransferText = bTransfer
 			? FString::Printf(TEXT("of %u values%s%s"), TransferCount, bCpca ? TEXT(", CPCA") : TEXT(""), Splats.CellWords ? TEXT(", cells") : TEXT(""))
-			: TransferCount > 0 ? FString::Printf(TEXT("of %u values not drawn (zonal or another layout)"), TransferCount) : FString(TEXT("none"));
+			: TransferCount > 0 ? FString::Printf(TEXT("of %u values not drawn (another layout)"), TransferCount) : FString(TEXT("none"));
 		UE_LOG(LogGSplatImport, Display, TEXT("%s: %u gaussians in %u blocks%s, .athc version 3 (CORE encoding %u), %u rest coefficients a colour, %s colour, transfer %s%s."),
 			*Filename, Count, Used, TreeNodes > 0 ? *FString::Printf(TEXT(" (a paged tree of %u merges, cut each frame by r.Gaussians.Athenea.LodPixels)"), TreeNodes)
 				: Pages > 0 ? TEXT(" (error-band pages: the merges drawn at no opacity, the leaves alone seen)") : TEXT(""),

@@ -377,6 +377,8 @@ class FSplattingPassPS : public FGlobalShader
 		SHADER_PARAMETER_SAMPLER(SamplerState, SkyCubemapSampler)
 		SHADER_PARAMETER(float, SkyResidualMips)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, SunWorld)
+		// athenea: front to back, a splat gives its depth as often as it covers the pixel
+		SHADER_PARAMETER(float, FrontDepthStochastic)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -401,6 +403,16 @@ static TAutoConsoleVariable<float> CVarGaussiansAtheneaDilation(
 static TAutoConsoleVariable<int32> CVarGaussiansAtheneaFrontToBack(
 	TEXT("r.Gaussians.Athenea.FrontToBack"), 8,
 	TEXT("athenea: unlit splats drawn front to back into a buffer of their own, in this many batches (each twice the one before, at most 16), the pixels already opaque dropping what later batches draw behind them; the buffer then goes over the scene, and where the view has a temporal anti-aliasing the nearest showing splat's velocity with it. 0: back to front, as before."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussiansAtheneaFrontDepth(
+	TEXT("r.Gaussians.Athenea.FrontDepth"), 0,
+	TEXT("athenea: which depth a pixel of front-to-back splats keeps for the scene's velocity and DepthWrite. 0: the nearest splat's that covers it by more than a fiftieth. 1: stochastic -- a splat gives its depth as often as it covers the pixel, a number a pixel a frame, for a temporal filter to average."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarGaussiansAtheneaDepthWrite(
+	TEXT("r.Gaussians.Athenea.DepthWrite"), 0,
+	TEXT("athenea: 1 writes the front-to-back splats' depth (FrontDepth) into the scene's depth before post-processing, so depth of field, temporal anti-aliasing and motion blur find the splats where they are and not the background behind them. It needs the second target the velocity does, a sixth of the splats' raster. 0: the splats write no depth."),
 	ECVF_RenderThreadSafe);
 
 class FSplattingFrontVS : public FGlobalShader
@@ -493,6 +505,17 @@ class FGSFrontVelocityPS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FGSFrontVelocityPS, "/Plugin/StarLightGS/GSFront.usf", "GSFrontVelocityPS", SF_Pixel);
+
+class FGSFrontDepthPS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FGSFrontDepthPS)
+	SHADER_USE_PARAMETER_STRUCT(FGSFrontDepthPS, FGlobalShader);
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, FrontNearest)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FGSFrontDepthPS, "/Plugin/StarLightGS/GSFront.usf", "GSFrontDepthPS", SF_Pixel);
 
 // Static blend / stencil states
 
@@ -1069,8 +1092,11 @@ void FGSViewExtension::GaussianSplattingPass(
 			// The nearest showing splat's depth, for the scene's velocity (TSR reads it).
 			// Only a temporal method reads it, and a second target costs a
 			// sixth of the pass: without one none is written.
-			FRDGTextureRef SceneVelocity = IsTemporalAccumulationBasedMethod(ViewInfo.AntiAliasingMethod) ? RenderTargets[1].GetTexture() : nullptr;
-			FRDGTextureRef FrontVelocity = SceneVelocity == nullptr ? nullptr : GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneColor->Desc.Extent, PF_R32_FLOAT,
+			// Motion blur reads the velocity too, and DepthWrite the depth alone.
+			const bool bDepthWrite = CVarGaussiansAtheneaDepthWrite.GetValueOnRenderThread() != 0;
+			const bool bMotionBlur = ViewInfo.Family->EngineShowFlags.MotionBlur && ViewInfo.FinalPostProcessSettings.MotionBlurAmount > 0.0f;
+			FRDGTextureRef SceneVelocity = (IsTemporalAccumulationBasedMethod(ViewInfo.AntiAliasingMethod) || bMotionBlur) ? RenderTargets[1].GetTexture() : nullptr;
+			FRDGTextureRef FrontVelocity = (SceneVelocity == nullptr && !bDepthWrite) ? nullptr : GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneColor->Desc.Extent, PF_R16F,
 				FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource), TEXT("Gaussians.FrontNearest"));
 			// A depth of the splats' own: the scene's, then the opaque pixels brought near.
 			FRDGTextureRef FrontDepth = GraphBuilder.CreateTexture(SceneDepth->Desc, TEXT("Gaussians.FrontDepth"));
@@ -1098,6 +1124,7 @@ void FGSViewExtension::GaussianSplattingPass(
 				P->VertexShader.FrontBatches = GraphBuilder.CreateSRV(FrontBases, PF_R32_UINT);
 				P->VertexShader.FrontBatch = uint32(Batch);
 				P->PixelShader = PassParameters->PixelShader;
+				P->PixelShader.FrontDepthStochastic = CVarGaussiansAtheneaFrontDepth.GetValueOnRenderThread() == 1 ? 1.0f : 0.0f;
 				P->PixelShader.RenderTargets = FRenderTargetBindingSlots();
 				P->PixelShader.RenderTargets[0] = FRenderTargetBinding(Front, Batch == 0 ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad);
 				if (FrontVelocity != nullptr)
@@ -1142,7 +1169,7 @@ void FGSViewExtension::GaussianSplattingPass(
 			Composite->RenderTargets[0] = FRenderTargetBinding(SceneColor, ERenderTargetLoadAction::ELoad);
 			FPixelShaderUtils::AddFullscreenPass(GraphBuilder, ShaderMap, RDG_EVENT_NAME("GSFrontComposite"),
 				TShaderMapRef<FGSFrontCompositePS>(ShaderMap), Composite, ViewInfo.ViewRect, FFrontCompositeBlendState::GetRHI());
-			if (FrontVelocity != nullptr)
+			if (FrontVelocity != nullptr && SceneVelocity != nullptr)
 			{
 				FGSFrontVelocityPS::FParameters* Velocity = GraphBuilder.AllocParameters<FGSFrontVelocityPS::FParameters>();
 				Velocity->View = InView.ViewUniformBuffer;
@@ -1150,6 +1177,15 @@ void FGSViewExtension::GaussianSplattingPass(
 				Velocity->RenderTargets[0] = FRenderTargetBinding(SceneVelocity, ERenderTargetLoadAction::ELoad);
 				FPixelShaderUtils::AddFullscreenPass(GraphBuilder, ShaderMap, RDG_EVENT_NAME("GSFrontVelocity"),
 					TShaderMapRef<FGSFrontVelocityPS>(ShaderMap), Velocity, ViewInfo.ViewRect);
+			}
+			if (FrontVelocity != nullptr && bDepthWrite)
+			{
+				// The splats were tested against the scene's depth, so theirs is the nearer.
+				FGSFrontDepthPS::FParameters* Depth = GraphBuilder.AllocParameters<FGSFrontDepthPS::FParameters>();
+				Depth->FrontNearest = FrontVelocity;
+				Depth->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepth, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilNop);
+				FPixelShaderUtils::AddFullscreenPass(GraphBuilder, ShaderMap, RDG_EVENT_NAME("GSFrontDepth"),
+					TShaderMapRef<FGSFrontDepthPS>(ShaderMap), Depth, ViewInfo.ViewRect, nullptr, nullptr, FFrontSaturateDepthState::GetRHI());
 			}
 		}
 		else

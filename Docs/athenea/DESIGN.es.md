@@ -3,7 +3,7 @@
 Copyright (c) 2026 jesus luque.
 
 Un fork de StarLightGS (CoSTAR National Lab, MIT, upstream 8720289) que
-reproduce las nubes de gaussianas de athenea en Unreal Engine 5.7+. La licencia
+reproduce las nubes de gaussianas de athenea en Unreal Engine 5.8 y 5.9. La licencia
 de upstream sigue en `LICENSE`; los ficheros escritos aquí llevan la cabecera
 de arriba.
 
@@ -61,8 +61,8 @@ lóbulos del material contra el cielo prefiltrado. Por orden:
    - La decodificación a los buffers se hace en la GPU cuando es aritmética
      sobre datos. La CPU solo lee el fichero.
 4. **Niveles de detalle y streaming:** el árbol de fusión de athenea
-   (`lodTree`) y el corte por frame. Esto llega más tarde; upstream tiene un
-   límite fijo de 5M por vista y 8,39M por componente.
+   (`lodTree`) y el corte por frame. El corte está hecho (operations §4.4,
+   decisions §14); el streaming no (todos los chunks están en el asset).
 5. **Modo iluminado a partir de materiales exactos:** el base colour, la
    normal, la roughness y el metal de mesh2splat, por la ruta de GBuffer de
    upstream. Las sombras de los shadow maps de nube translúcida de athenea

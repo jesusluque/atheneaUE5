@@ -3,7 +3,7 @@
 #include "GaussianSplatClippingVolume.h"
 #include "GSViewExtension.h"
 
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 #include "GaussianSplatSceneProxy.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"

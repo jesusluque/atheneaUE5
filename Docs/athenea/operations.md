@@ -12,7 +12,7 @@ against upstream with what was measured in `decisions.md`.
 
 | What | Value | Why |
 |---|---|---|
-| Unreal Engine | 5.8.4 (launcher build) | the version it is built and tested against |
+| Unreal Engine | 5.8.4 or 5.9.0 (launcher builds) | the versions it is built and tested against (5.9: decisions §20) |
 | Platform | Win64 | the only target built so far |
 | RHI | DirectX 12, shader model 6 | the prepass binds 10 UAVs; SM5 allows 8 |
 | Compiler | Visual Studio Build Tools 2022 (17.14) | what UE 5.8's UnrealBuildTool uses |
@@ -32,6 +32,8 @@ The plugin is built as UE builds any plugin, into a package folder:
   -Plugin="<checkout>\StarLightGS.uplugin" -Package="<out>" -TargetPlatforms=Win64 -Rocket
 ```
 
+- For UE 5.9 it is the same command with that engine's `RunUAT.bat`; the
+  source is one for both.
 - It takes about 20 seconds on a 10-core laptop once the engine's own
   intermediates exist.
 - The package holds `Binaries`, `Content`, `Resources`, `Shaders`, `Source`
@@ -43,8 +45,9 @@ The plugin is built as UE builds any plugin, into a package folder:
 ## 3. Installing in a project
 
 A release on GitHub (github.com/jesusluque/atheneaUE5/releases) carries the
-package built for Windows (`atheneaUE5-<version>-UE5.8-Win64.zip`, UE 5.8,
-Win64), a version a tag `v<version>`. Unzipped, it is the package folder; it
+package built for Windows, one for each engine
+(`atheneaUE5-<version>-UE5.8-Win64.zip` and `...-UE5.9-Win64.zip`), a version
+a tag `v<version>`. A package holds no debug symbols. Unzipped, it is the package folder; it
 is built for Windows only, and another platform builds it from source as in
 section 2.
 
@@ -207,8 +210,9 @@ the leaves alone are seen. Bounds come from the header.
 
 A TX cloud's material and transfer are read too, where the transfer is one
 the plugin draws (16 or 9 direct values, with or without the indirect half
-and the field: 112, 64, 16, 84, 36, 9 values; a zonal transfer of 10 is not
-drawn): `MATL` (the normal, metallic, roughness, the Schlick and
+and the field: 112, 64, 16, 84, 36, 9 values; or a zonal transfer of 10,
+decoded into records of 9 with its values first, as `GSZonalTransfer` reads
+them): `MATL` (the normal, metallic, roughness, the Schlick and
 material-roughness bits, the lobes), `SHAD` (16 × 16 or 32 × 32 cells), and
 `TXDI`, `TXIN`, `TXFD` in any of the encodings or as CPCA (encoding 3, the
 transfer's clusters, rebuilt on the GPU to the halves the web's decoder
@@ -217,8 +221,9 @@ them into the same buffers a USD TX cloud's arrays fill, so the cloud
 relights under the sky light as §6 describes. A version 2 file's curvature is
 not read (athenea's v2 and the web's use flag bit 6 for different things).
 
-Not read: the merged levels, `LODS`, `LODE`, `LODM`, `OCCL`, `SKIN`,
-the skeleton and the compact tier. A cloud far smaller than UE's 10 cm near
+Not read: `LODS`, `LODE`, `LODM`, `OCCL` and the compact tier. The merged
+levels (kind 0 blocks) are read (below), and so are a skinned cloud's `SKIN`
+and its `ATSK` skeleton (§6.0.1). A cloud far smaller than UE's 10 cm near
 plane (the pawn's web pieces: a chess pawn about 10 cm tall) is best placed
 with the actor's scale, so a camera that frames it stays past that plane.
 
@@ -231,7 +236,7 @@ web's writer keeps a dummy word, as athenea's layout allows).
 Not read yet: the emitted radiance (bit 2), a cloud's normals without a
 transfer, and the curvature and LoD sizes (bit 6).
 
-**Levels of detail** (versions 1 and 2, athenea's). The merged levels are
+**Levels of detail** (versions 1 and 2, athenea's; version 3's below). The merged levels are
 read with the splats: each level's groups follow the splats in the asset,
 decoded on the GPU as the splats are, with two words each (a group's octree
 cell code and level; a splat's finest-level group). Every frame the culling
@@ -250,7 +255,9 @@ cloud with levels is culled every frame, whatever its clipping volumes.
 | `r.Gaussians.Athenea.LodDissolve` | `2` | each merged group switches to its children at its own threshold, `LodPixels` times this to the power h − ½ (h hashed from its cell and level, a tree node's from its index), so the cut's edge is spread over a band of distances instead of sliding over the scene as one ring; no gaussian is drawn twice or missed, and the mean detail is `LodPixels`'s. `1` is athenea's cut |
 | `r.Gaussians.Athenea.LodBudget` | `1` | `1` raises `LodPixels` for a view while its frames want more splats than `r.Gaussians.MaxSplats` holds (§4.5.4); `0` keeps the threshold as set and leaves the excess out |
 | `r.Gaussians.Athenea.LodMorph` | `2` | over 1, a gaussian is drawn toward its parent group while the parent is within this many of its own thresholds of being drawn, fully at one (athenea's `--lod-morph`): position, scales, rotation and colour, its opacity keeping its mass. With `LodThin` on (the default) it is the merged levels' alone, which it does not soften; without it, it softens the splats it moves. Up to 1 is no morph |
-| `r.Gaussians.Athenea.FrontToBack` | `8` | N (up to 16) draws the unlit splats front to back into a buffer of their own, in N batches each twice the one before; after each, the pixels already opaque are closed to what later batches would draw behind them, and the buffer goes over the scene. The image is the same; 8 measured fastest. Under a temporal anti-aliasing the nearest showing splat's velocity is written too. `0` draws back to front |
+| `r.Gaussians.Athenea.FrontToBack` | `8` | N (up to 16) draws the unlit splats front to back into a buffer of their own, in N batches each twice the one before; after each, the pixels already opaque are closed to what later batches would draw behind them, and the buffer goes over the scene. The image is the same; 8 measured fastest. Under a temporal anti-aliasing or motion blur the nearest showing splat's velocity is written too. `0` draws back to front |
+| `r.Gaussians.Athenea.FrontDepth` | `0` | which depth a pixel of front-to-back splats keeps, for the scene's velocity and `DepthWrite`: `0` the nearest splat's that covers the pixel by more than a fiftieth; `1` stochastic, a splat giving its depth as often as it covers the pixel (a number a pixel a frame), for a temporal filter to average |
+| `r.Gaussians.Athenea.DepthWrite` | `0` | `1` writes the front-to-back splats' depth into the scene's before post-processing, so depth of field, a temporal anti-aliasing's reprojection and motion blur find the splats where they are and not the background behind them. It needs the second target the velocity does; motion blur needs it (7.3); it costs the raster a third more on the town's flight (decisions §19) |
 | `r.Gaussians.Athenea.LodFrustum` | `2` | a view's cut leaves out the octree cells its frustum does not reach (a tenth wider than the image, each cell grown by an edge and a half), so the prepass walks what the view shows. The shadow passes draw the same list: `2` does it for the clouds that cast no shadow, `1` for every cloud (whose shadows are then cast only by what the view shows), `0` for none |
 | `r.Gaussians.Athenea.LodGroupState` | `1` | each finest-level group is judged once a view and its splats read the result; `0` has every splat judge its group's cell itself (the same cut, 1.5 to 2 ms slower on a cloud of 106 M) |
 | `r.Gaussians.Athenea.LodGroupRuns` | `1` | a `.athc` (versions 1 and 2) is cut by walking its groups: a merged group drawn writes its own index, a finest-level group whose splats are drawn writes its run of them (the splats lie in their groups' order). Used where nothing but the levels culls the cloud (no clipping volume); `0` walks every splat |
@@ -321,6 +328,20 @@ written on the device from CORE's tail (a splat's finest group, a group's
 octree cell) and its block's level (`GSAthc3LodCS`), in any of CORE's
 encodings. A skinned version 3 file is drawn from its splats alone: its
 levels are not read (the import log says so).
+
+**What the levels' settings reach.** Every level-of-detail setting is a
+console variable, global to every cloud and view: no actor, component or
+asset has one of its own (athenea's per-prim `primvars:athenea:lod:*` are not
+read). The asset says only how many levels it holds (`LodLevels`, §5).
+`LodPixels` below 0 is 0, and 0 also turns `LodGroupRuns` and `LodGroupState`
+off; `LodDissolve` is at least 1; `LodThinLeast` is kept within 1/1024 and 1.
+A skinned cloud, from any format, USD included, is cut to its splats alone
+(threshold 0, no thinning, no morph, dissolve 1), since its merged groups
+carry no influences. The frustum test (`LodFrustum`) acts only in a
+perspective view; an orthographic one is cut whole. A cloud with no levels
+(a `.ply`, `.splat`, `.spz`, `.sog`, glTF or USD cloud, or a `.athc` written
+without them) draws every gaussian: `LodBudget` cannot lighten it, and past
+`r.Gaussians.MaxSplats` its splats are dropped.
 
 Not done for the levels: streaming (every chunk is in the asset; nothing is
 loaded as the cut asks), and the paged tree's guards (athenea's relaxed share
@@ -482,10 +503,11 @@ bounds the splats drawn in a frame, not the scene. Past it, the splats of the
 clouds drawn last were left out, so whole parts of a large scene went missing
 until the view wanted fewer. Now the cut keeps the frame within it:
 `r.Gaussians.Athenea.LodBudget` (1 by default) raises `LodPixels` for a view
-whose last frame wanted more than 85 % of the buffers, by the square root of
-the excess (the splats a cut sends go as the inverse square of its
-threshold), and lowers it back 3 % a frame, down to the value set, once a
-frame wants under 60 %. The factor lives on the device, one per view; it
+by a factor of its own, from what its last frame wanted against the buffers
+(`GSLodBudgetCS`): over all of them, at once by the square root of
+wanted/0.85, times 1.02 (the splats a cut sends go as the inverse square of
+its threshold); over nine tenths, 1 % a frame; under three quarters, back
+1 % a frame. The factor stays between 1 (the value set) and 1024. It lives on the device, one per view; it
 counts only when the clouds hold more than `MaxSplats`, and acts only on
 clouds with levels of detail. The first frame or two of a view that
 overflows still leave splats out. `LogSplats` prints the factor
@@ -523,7 +545,7 @@ Errors and warnings go to the `LogGSplatEditor` category.
 | `the section table is cut short.` / `the block index is cut short.` / `no CORE section.` / `CORE of <w> words a splat, where 9 were due.` | a version 3 file's tables broken |
 | `section <s> in encoding <e>, compression <c>, which this does not read.` | a section read here stored as the compact runs, CPCA outside the transfer, or a compression other than gzip |
 | `a block's section <s> holds <n> bytes where <m> were due.` / `a block runs past the file.` / `a block's section <s> does not gunzip to its <n> bytes.` | a block cut short or broken |
-| `its chunks or pages hold <n> splats where the header says <m>.` / `<n> chunks, more than one dispatch takes.` | the blocks do not add up, or more than 65 535 of them |
+| `its chunks or pages hold <n> splats where the header says <m>.` / `<n> blocks, more than one dispatch takes, or past 4 GB.` | the blocks do not add up, or more than 65 535 of them, or the file and the decoder's scratch past 4 GB |
 | `a header that does not add up (...)` | the counts in the `.athc` header contradict each other |
 | `the chunk table is cut short.` / `chunk <c> is cut short.` | the file ends early |
 | `chunk <c> holds <n> splats, where <m> were due.` | a chunk's count differs from what the header implies |
@@ -563,6 +585,27 @@ Shown on the asset under **Gaussians**:
 | `bLinearizeColor` | no | the colour is display-referred sRGB; the GPU applies the sRGB curve after summing the harmonics |
 | `bPacked` | no | the asset keeps athenea's packing (a `.athc`); the float arrays are empty and the GPU decodes it |
 | `bHasNormals` / `bUseNormals`, `bHasMetallicRoughness` / `bUseMetallicRoughness` | as above | upstream's relit inputs |
+| `bNoMipFilter` | no | the cloud was fitted without Mip-Splatting's 2D filter (SPZ's `antialiased` 0, kept by a `.athc` in page 0's source words): drawn without the filter's opacity compensation, whatever `r.Gaussians.Athenea.MipPaid` says (§4.4) |
+| `bHasTransfer`, `bTransferZonal` | no | a TX cloud's transfer, and whether it is a zonal one (§6.1) |
+| `bShadowCatcher`, `bLightCatcher` | no | a shadow catcher or a light catcher (§6.0.5) |
+| `GlassIor` | yes, default 0 | the index of refraction of its transmitting gaussians: over 1 they are a solid glass the lens draws. A `.athc` does not keep it; set it here for one |
+| `LodLevels` | no | merged levels of detail it holds; 0: none, every gaussian drawn (§4.4) |
+| `LightLayerNames`, `LightLayerDefaults` | no | its groups of lamps and the level the stage leaves each at (§6.0.2) |
+| `SkinJoints`, `SkinTimes` | no | a skinned cloud's joints and its clip's sample times (§6.0.1) |
+| `CryptoNames`, `CryptoHashes` | no | the prims its Cryptomatte ids name (§6.0.6) |
+| `Edit` | no | the edit the stage put over the cloud (`AtheneaSplatEditAPI`), in local centimetres: drawn unless the component's own edit is active (§6.0.3) |
+| `bVolume` | no | a volumetric cloud (a medium, §4.3) |
+
+Under **Gaussians | Volume**, all editable, a medium's constants as athenea names them (§4.3):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `VolumeDensityScale` | `1` | density to extinction a file unit of length |
+| `VolumeAlbedo` | `0.8, 0.8, 0.8` | the scattering albedo, times each gaussian's |
+| `VolumeEmission` | `0, 0, 0` | radiance of the absorbing part: the medium gives off (1 − albedo) times it |
+| `VolumeAnisotropy` | `0`, −0.99 to 0.99 | the Henyey-Greenstein g: 0 scatters alike every way, towards 1 forward |
+| `VolumeEmissionScale` | `0` | a gaussian glows as a black body at its temperature times this (0: no fire) |
+| `VolumeTemperatureScale`, `VolumeTemperatureOffset` | `1`, `0` | kelvin a unit of the file's temperature, and kelvin added to it |
 
 ## 6. What is drawn
 
@@ -625,6 +668,19 @@ of gaussians casts none. Splats receive UE's shadows only when relit
 (upstream's path). Translucent shadows are athenea-research's proposal 108,
 not done.
 
+**Scene captures.** A *Scene Capture 2D* or *Cube* draws the splat actors its
+*Show Only* list names (with *Primitive Render Mode* set to use that list)
+and none of its *Hidden* ones, as it does any other primitive.
+
+**A skinned cloud's colour.** Its harmonics are evaluated in the bind pose:
+the view direction is turned back by each splat's posed rotation, so a
+posed cloud shows the colour athenea shows at the same pose.
+
+**A source fitted without Mip-Splatting's filter.** An asset with
+`bNoMipFilter` (§5; a `.athc` of version 1 or 2 whose source said so, as an
+`.spz` with `antialiased` 0) is drawn without the filter's opacity
+compensation whatever `r.Gaussians.Athenea.MipPaid` says, as athenea draws it.
+
 ### 6.0 Sequences
 
 A component plays a list of assets as a sequence (*Gaussian Splats |
@@ -639,7 +695,8 @@ frame by frame (`setup_mrq.py ... --sequence` makes such a shot: the fireball's
 72 frames rendered from the command line in 36 s). Every
 frame is its own asset on the GPU; the component switches which one it draws.
 `Tools/athenea/setup_sequence.py` imports a folder of frames into one, and
-`capture_sequence.py` renders frames of it (§7.1).
+`capture_sequence.py` renders frames of it (§7.1), and `orbit_sequence.py`
+turns a camera round it with its frame rate measured (§7.5).
 
 ### 6.0.1 A cloud a skeleton carries
 
@@ -683,10 +740,10 @@ gaussian (RGB9E5 times 2^14), as in athenea.
 
 athenea's SplatEdit (`AtheneaSplatEditAPI`), rule for rule, over a cloud:
 the filters wherever the volume is (opacity below `MinOpacity`, longest scale
-above `MaxScale` in centimetres: gone), then a box of half extents `Size` or
-a sphere of radius `Size.X` around `Centre`, in the component's local
-centimetres. `Keep` drops what is outside, `Remove` what is inside, `Grade`
-nothing; `bInvert` turns the test round. What is inside and kept has its
+above `MaxScale` in centimetres: gone), then a box of half extents `Size` or,
+with `bSphere`, a sphere of radius `Size.X` around `Centre`, in the
+component's local centimetres. `Mode` (`Grade` by default): `Keep` drops what
+is outside, `Remove` what is inside, `Grade` nothing; `bInvert` turns the test round. What is inside and kept has its
 opacity times `Opacity` (gone below 1/255) and its colour, in linear light,
 times `Tint` × `Brightness`, then lerped from its Rec.709 luminance by
 `Saturation`. The component's `Edit` (*Gaussian Splats | Edit*), when
@@ -900,16 +957,20 @@ UnrealEditor-Cmd.exe <Project>.uproject /Game/Level -game -LevelSequence=/Game/M
 for a level with a splat actor: a sequence whose cine camera turns once round
 the cloud, and a config writing PNGs to `shots/mrq_<NAME>`.
 
-A splat writes no velocities, so the engine's temporal anti-aliasing and
-motion blur smear it as the camera moves: with the default config (TAA, one
-temporal sample) a camera turning 15 degrees a frame drew the Corvette's
-grille as horizontal streaks. Apart (`setup_mrq.py ... taa-noblur` and
-`none-blur`), TAA alone draws a moving splat twice, the history's copy beside
-the frame's, and motion blur alone streaks it: the velocities splats write are
-not yet what either expects. Override the anti-aliasing to *None*, take
-spatial samples instead (`spatial_sample_count`, 4 here), and set
-`r.MotionBlurQuality 0` in the config's console variables (`setup_mrq.py ...
-none`): the same frames are sharp. Keep warm-up frames (8 here) so the sky a
+Front-to-back splats give the scene the velocity of the nearest one showing
+(the camera's motion), so the engine's temporal anti-aliasing no longer draws
+a moving splat twice: a camera turning 15 degrees a frame round the garden,
+under TSR (`setup_mrq.py ... taa-noblur`), is 35.1 dB from the same frames
+with no temporal anti-aliasing and 8 spatial samples (`none`), as it is
+turning 3.75 degrees (35.3 dB), and two renders of it differ by less than
+they do from one with the depth written (11 Dec, decisions §19). Motion blur
+also needs the splats' depth: without it the blur takes a splat for the still
+background behind it and drags streaks across the frame; with
+`r.Gaussians.Athenea.DepthWrite 1` it blurs the splats where they are.
+`setup_mrq.py` sets it in the modes that keep motion blur (`taa`,
+`none-blur`); a config made by hand needs it among its console variables, or
+`r.MotionBlurQuality 0`. A splat that moves by itself (an actor, a skeleton, a
+sequence) still has only the camera's velocity. Keep warm-up frames (8 here) so the sky a
 TX cloud is lit by is projected before the first frame is written, and fix the
 exposure as in 7.1, since the two configs exposed the same frame differently.
 
@@ -957,6 +1018,36 @@ level's BenchCamera at a pose for the -game timings.
 mirror) and lifts them back into the Z range they held, for captures whose up
 came out as -Z: a scene seen only from below, or foliage close up wherever
 the camera stands, is one.
+
+### 7.5 An orbit round a sequence, with its frame rate
+
+`Tools/athenea/orbit_sequence.py LEVEL NAME SECONDS RESX RESY [DEGREES]` turns
+a camera round a sequence of clouds (a level `setup_sequence.py` made, 6.0):
+
+- `/Game/Mrq/Seq_NAME`, 30 fps and SECONDS long (0: the sequence's own,
+  its frames over `SequenceFramesPerSecond`). Its cine camera (60 degrees
+  across) turns DEGREES (default 120), eased, round the component's bounds as
+  the level is loaded (the last frame, the largest), 2.6 of their radii away
+  and half a radius above, from −x.
+- The component's `SequenceTime` is keyed from 0 to SECONDS, with its own
+  playback off, so the shot's frame k shows the cloud of time k / 30.
+- A sequence actor in LEVEL plays the shot when the level begins, looping.
+- `/Game/Mrq/Cfg_NAME`: PNG at RESX x RESY into `shots/mrq_NAME`, no AA nor
+  motion blur, 8 warm-up frames.
+
+**Measured.** LEVEL in `-game -benchmark -fps=30` under the CSV profiler (7.2):
+fixed steps, so CSV row k + 1 is the shot's frame k modulo its length (row 0
+is the load).
+
+**Drawn.** `Tools/athenea/fps_overlay.py CSV FRAMES_DIR OUT_DIR "CAPTION"
+[--loop N]` draws over the MRQ frames the counter (refreshed every 8 frames),
+the GPU frame time, the rate along the whole shot with a cursor, and the
+caption, scaled to the frames' height. A frame's rate is the 61 rows around
+it over their wall time: frames come in bursts closed by a stall, and a
+shorter window counts a burst as hundreds a second. With `--loop N` (the run
+looped a shot of N frames) each frame takes the median over the loops after
+the first, whose pages and caches are still filling. It writes the frames,
+`fps.json` (`f`, `fps`, `gpu` a frame) and prints the median. It needs Pillow.
 
 ## 8. Unreal MCP (optional)
 

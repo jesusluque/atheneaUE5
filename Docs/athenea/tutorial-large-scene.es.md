@@ -100,7 +100,7 @@ El manual del plugin tiene los detalles del formato
 ## 3. El proyecto de Unreal
 
 1. **Instalar el plugin.** Descomprime la release
-   (`atheneaUE5-<versión>-UE5.8-Win64.zip`) en `<Proyecto>/Plugins/StarLightGS`
+   (`atheneaUE5-<versión>-UE5.8-Win64.zip`, o `-UE5.9-` para ese motor) en `<Proyecto>/Plugins/StarLightGS`
    y abre el proyecto. En **Edit → Plugins**, busca *StarLightGS* y marca
    **Enabled** si no lo está; reinicia cuando lo pida.
 2. **Solo shader model 6.** En `Config/DefaultEngine.ini`:
@@ -192,8 +192,9 @@ Lo que hace el plugin en cada frame, para cada vista, en la GPU:
   el sitio donde se juntan dos niveles es una banda y no un anillo que se
   desliza por el suelo.
 - **El presupuesto.** Mientras una vista pide más de lo que cabe en
-  `MaxSplats`, su umbral sube, un 1 % por frame, y vuelve a bajar cuando hay
-  sitio.
+  `MaxSplats`, su umbral sube: de golpe cuando el frame pidió más de lo que
+  cabe, un 1 % por frame por encima de nueve décimas, y vuelve a bajar un 1 %
+  por frame por debajo de tres cuartos.
 - **El frustum.** Las celdas que la vista no alcanza ni se cortan.
 - **Aclarado.** El último paso es el mayor (una gaussiana fusionada por 55),
   así que se veía como una línea. Antes de él las gaussianas de una celda se
@@ -249,7 +250,9 @@ UnrealEditor-Cmd.exe <Proyecto>.uproject /Game/F_town_fly -game -LevelSequence=/
 ## 9. El mismo fichero en athenea
 
 Los `.athc` son los de athenea, y el plugin los corta como athenea, así que
-un plano se puede comprobar en uno contra el otro.
+un plano se puede comprobar en uno contra el otro. En athenea cada ajuste
+puede ser propio del prim; en el plugin cada uno es una variable de consola
+para todas las nubes, y los primvars de abajo no se leen.
 
 | Plugin de Unreal | athenea |
 |---|---|

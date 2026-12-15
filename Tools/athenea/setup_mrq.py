@@ -93,9 +93,13 @@ if mode.startswith("none"):
 else:
     aa.override_anti_aliasing = False
     aa.temporal_sample_count = samples
+cvars = cfg.find_or_add_setting_by_class(unreal.MoviePipelineConsoleVariableSetting)
 if mode in ("none", "taa-noblur"):
-    cvars = cfg.find_or_add_setting_by_class(unreal.MoviePipelineConsoleVariableSetting)
     cvars.add_or_update_console_variable("r.MotionBlurQuality", 0.0)
+else:
+    # Motion blur reads the scene's depth: without the splats' in it, it smears
+    # the background's stillness across them (decisions 19).
+    cvars.add_or_update_console_variable("r.Gaussians.Athenea.DepthWrite", 1.0)
 aa.engine_warm_up_count = warmup
 aa.render_warm_up_count = warmup
 unreal.EditorAssetLibrary.save_loaded_asset(cfg)

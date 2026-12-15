@@ -26,6 +26,9 @@ usar el plugin está en `operations.es.md`; cómo está organizado el código, e
 15. [Medios de gaussianas](#15-medios-de-gaussianas-9-nov)
 16. [Secuencias](#16-secuencias-9-nov)
 17. [El resto de las gaussianas de athenea](#17-el-resto-de-las-gaussianas-de-athenea-11-nov)
+18. [Los armónicos de una nube con esqueleto, y el antialiasing de origen de un .athc](#18-los-armónicos-de-una-nube-con-esqueleto-y-el-antialiasing-de-origen-de-un-athc-13-nov)
+19. [La profundidad de los splats para lo que se dibuja después, y UE 5.9 leído](#19-la-profundidad-de-los-splats-para-lo-que-se-dibuja-después-y-ue-59-leído-11-dic)
+20. [Compilado contra UE 5.9](#20-compilado-contra-ue-59-15-dic)
 
 ## 1. El fork y dónde se ejecuta
 
@@ -589,7 +592,7 @@ splats.
   nube con esqueleto y el tier compacto (los niveles fusionados de tipo 0,
   la transferencia zonal y el skin se leen, §17).
 - **Otros formatos.** `.athv` (vídeo HEVC), `.athl` (las capas de luz de la
-  web), la capa K de un `.athz`; la extensión de sistema de coordenadas de un SPZ; la transformación de
+  web); la extensión de sistema de coordenadas de un SPZ; la transformación de
   un nodo de glTF, más de una primitiva de gaussianas, los accessors sparse y
   `EXT_meshopt_compression`.
 - **La transformación del ParticleField** (una rotación tendría que girar los
@@ -1111,3 +1114,153 @@ No hecho aquí: el streaming por chunks y `.athv`.
   `HiddenPrimitives` y `ShowOnlyPrimitives` de la vista con el id de
   primitiva del proxy; la pasada raster ya salta el proxy que rechaza.
   `Athenea.Frame.ShowOnly`: media 0 -> 29,7.
+
+## 19. La profundidad de los splats para lo que se dibuja después, y UE 5.9 leído (11 dic)
+
+**Lo que había.** La ruta relit escribe una velocidad por splat (con el
+movimiento del objeto), ponderada por alpha, y su profundidad en el GBuffer.
+La ruta sin iluminar, de delante atrás (la de por defecto), guardaba la
+profundidad del splat más cercano que cubre un píxel en más de un cincuentavo
+y hacía con ella la velocidad de la escena -- solo el movimiento de la
+cámara -- y solo con un antialiasing temporal; no escribía profundidad, así
+que el depth of field y todo lo que viene tras los splats veía el fondo de
+detrás. El ghosting y las estelas del 8 nov (operaciones, Movie Render Queue)
+se midieron antes de la ruta de delante atrás y no se han vuelto a medir.
+
+**Lo que se añade**, las dos cosas apagadas por defecto, de modo que un frame
+es el que era:
+
+- `r.Gaussians.Athenea.DepthWrite` 1: la profundidad del splat visible más
+  cercano escrita en la profundidad de la escena antes del post-proceso
+  (`GSFrontDepthPS`).
+- `r.Gaussians.Athenea.FrontDepth` 1: esa profundidad elegida de forma
+  estocástica -- un splat la da tantas veces como cubre el píxel, con un
+  número por píxel y frame girado por la profundidad del propio splat --
+  para que la promedie un filtro temporal, en lugar del cincuentavo fijo.
+- La velocidad hecha con esa profundidad se escribe también con motion blur,
+  no solo con un antialiasing temporal.
+
+La idea de una profundidad estocástica, y de una esperada (que la ruta relit
+ya es), para splats mezclados viene de leer el plugin `GaussianSplat` de Epic
+en UE 5.9 (informe de research del 11 dic); aquí no hay nada de su código.
+
+**Comprobado.** `Athenea.Frame.Depth` (desarrollo §7): el fixture de surfels
+a través de una lente enfocada lejos solo se desenfoca con la escritura (media
+4,4 pasos, p99 71 entre los dos frames). Los demás tests no cambian: 17 sin
+GPU, surfels 3,49 pasos, gorrión 11,1, esqueleto 0,001, show-only 29,7 (RTX
+3070).
+
+**Medido** (RTX 3070 Laptop, Movie Render Queue, el jardín a 768 x 768, el
+color en la región de la nube contra los mismos frames sin antialiasing
+temporal y con 8 muestras espaciales):
+
+| Órbita | TSR | TSR otra vez | + DepthWrite | + FrontDepth 1 |
+|---|---|---|---|---|
+| 3,75 grados por frame (96 frames) | 35,27 dB | | 35,25 | 35,26 |
+| 15 grados por frame (24 frames) | 35,07 dB | 35,10 | 35,16 | 35,14 |
+
+TSR no deja ghosting en la ruta de delante atrás, y ninguna de las dos
+variables lo cambia: dos renders del mismo ajuste están a 52 dB uno de otro,
+uno con la escritura a 51 dB de uno sin ella. El motion blur es otra cosa: a
+15 grados por frame sin la escritura arrastra la profundidad del fondo quieto
+por encima de la nube (13,8 dB de la referencia sin blur), con ella el blur
+se queda en los splats (23,9 dB; la referencia no tiene blur, así que la
+cifra solo dice hasta dónde llegaban las estelas). Por eso `setup_mrq.py`
+pone DepthWrite en sus modos con motion blur, y el valor por defecto sigue en
+0 hasta conocer su coste.
+
+**El coste.** El vuelo de la ciudad con los valores por defecto y un tope de
+30 fps: frame de GPU 13,28 ms de mediana, raster 3,87 ms, como la 1.3 (13,4
+a 14,5); con el último build de la iteración, 13,05 y 3,78 (12 dic, acabando
+a 1365 MHz). Con la escritura el portátil se estranguló antes de acabar el vuelo
+(780 MHz, 86 a 87 C), así que se cronometró de nuevo con un tope de 12 fps y
+500 frames, que lo mantiene por debajo de 80 C; ahí la GPU baja su reloj
+hasta que un frame llena su tiempo, y lo que se repite de una pasada a otra
+es el tiempo del raster sobre el de la prepass:
+
+| | Raster / prepass | Pasadas |
+|---|---|---|
+| Valores por defecto (sin segundo target) | 0,95 | 0,95, 0,95, 0,95 |
+| DepthWrite 1, profundidad más cercana en 32 bits | 1,48 | 1,49, 1,48 |
+| DepthWrite 1, profundidad más cercana en 16 bits | 1,30 | 1,30, 1,30 |
+
+El segundo target le costaba al raster un 56 %, unos 2 ms de los 3,9 del
+vuelo; guardado en 16 bits (`PF_R16F`) cuesta un 36 %. El paso de un half
+float es una milésima de la profundidad -- 10 cm a 100 m --, más fino de lo
+que necesita lo que la lee (una velocidad, un círculo de confusión, un blur),
+y `Athenea.Frame.Depth` da la misma cifra con él, igual que TSR en la
+órbita rápida (35,06 dB). Ese mismo target es con el
+que se hace la velocidad con TSR, así que un frame con TSR se abarata otro
+tanto. El valor por defecto sigue en 0: un tercio del raster es demasiado
+donde nada lee la profundidad. Sin hacer: que la escritura se encienda sola
+cuando hay motion blur; el movimiento propio de un splat (un actor que se
+mueve, una nube con esqueleto, una secuencia) en la velocidad de la ruta sin
+iluminar; una profundidad esperada ahí.
+
+**UE 5.9, leído y no compilado** (rama `5.9` de Epic en 6f69c116 frente a
+`5.8`; no se compiló nada, aún no hay 5.9 instalada). Los hooks de la view
+extension que el plugin sobrescribe conservan sus firmas (5.9 añade uno antes
+de la translucidez); `FViewInfo::GetSceneTextures`, `SubstrateViewData`,
+`FScene::SkyLight` y las luces direccionales están donde estaban; los
+parámetros del base pass de Substrate y los del HZB, que el plugin replica a
+mano, no cambiaron; los shaders del motor que incluye solo cambiaron en el
+comentario de cabecera. `FViewMatrices::GetProjectionMatrix` y
+`GetViewMatrix`, obsoletos en 5.8, se sustituyen aquí por `GetViewToClip` y
+`GetWorldToView`. Los flags del stream de id de primitiva del vertex factory,
+que 5.9 renombra, no se usan. El importador de Epic reclama `.ply` y `.spz`
+con la prioridad por defecto más uno; el factory de este plugin está en más
+diez. Lo que queda solo se encuentra compilando: los cambios del render graph
+y del compilador de shaders, UHT y el OpenUSD de USDCore.
+
+## 20. Compilado contra UE 5.9 (15 dic)
+
+UE 5.9.0 (del launcher, changelist 61469031) está junto a 5.8.4 en la máquina
+Windows. El mismo código compila en los dos; rama `ue59`.
+
+**Lo que pidió la compilación.** Dos cosas, y ninguna estaba en la lectura del
+11 de diciembre (§19), que decía que los flags del id de primitiva del vertex
+factory no se usaban: se usaban.
+
+- **La cabecera del componente.** El plugin `GaussianSplat` de UE 5.9 tiene
+  su propio `GaussianSplatComponent.h`, y UHT rechaza dos cabeceras con el
+  mismo nombre aunque ese plugin esté apagado. La nuestra es ahora
+  `GSplatComponent.h` (y su `.cpp`). Las clases conservan su nombre.
+- **El vertex factory.** `EVertexFactoryFlags::SupportsPrimitiveIdStream` es
+  `SupportsGPUScene` en 5.9, al tipo se le pregunta
+  `SupportsGPUScene(FeatureLevel)` en vez de `SupportsPrimitiveIdStream()`,
+  `AddPrimitiveIdStreamElement` perdió su índice de atributo para móvil, y
+  `UseGPUScene` queda obsoleto sin nada en su lugar. Tres macros tras
+  `UE_VERSION_OLDER_THAN(5, 9, 0)` eligen; nada más en el plugin sabe la
+  versión.
+
+Nada más: el render graph, el compilador de shaders, las demás reglas de UHT
+y USDCore compilaron y funcionaron como estaban.
+
+**Comprobado en 5.9.** Un `RunUAT BuildPlugin` limpio sin ningún aviso del
+plugin; los 17 tests `Athenea.*` sin GPU; los cinco tests `Athenea.Frame.*`
+en la RTX 3070 con las cifras de 5.8 (ShowOnly 29.701, SkinnedTurned 31.842 y
+0.001 con pose, SparrowSky 11.110, Surfels 3.490; Depth 4.445 donde 5.8 dio
+4.379). Los assets eran los guardados por 5.8. El mismo código sigue
+compilando en 5.8 sin avisos.
+
+**Junto al plugin de Epic.** Con `GaussianSplat` activado en el mismo
+proyecto, la compilación, los 17 tests y los cinco de frame dan los mismos
+resultados. Los dos plugins declaran `UGaussianSplatComponent` y
+`AGaussianSplatActor`; viven en módulos distintos (`/Script/Gaussians` y
+`/Script/GaussianSplat`) y el motor lo acepta, pero Python no los distingue:
+avisa de que `unreal.GaussianSplatActor` y `unreal.GaussianSplatComponent`
+son dos clases con un nombre, y los scripts de `Tools/athenea` usan esos
+nombres. Sin decidir: un `ScriptName` propio para las dos clases (cambiaría
+el nombre también en 5.8 y todos los scripts con él), o renombrar las clases
+con una redirección. Sin probar: importar un `.ply` con los dos factories
+activos, un nivel con actores de los dos plugins, y los dos puntos de
+extensión de Epic.
+
+**El vuelo del pueblo, sin cerrar.** A 12 fps sobre 500 frames (el método de
+§19) el frame de GPU es 27.30 ms en 5.9 donde 5.8 dio de 26.75 a 27.16, con
+el tiempo repartido de otro modo: culling 3.52 ms desde 5.4, el prepass 10.11
+desde 9.2–9.3, el raster 10.29 desde 8.7–8.9 (raster sobre prepass 1.02
+desde 0.95). Es una sola pasada, la que además compiló los shaders. La pasada
+a 30 fps acabó a 780 MHz y 87 °C con 30.3 ms, lo que no dice nada: la máquina
+estaba a 75 °C en reposo esa tarde. Hay que volar los dos motores uno tras
+otro con la máquina fría antes de decir que 5.9 va tan rápido como 5.8.

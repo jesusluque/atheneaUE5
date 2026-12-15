@@ -6,7 +6,7 @@
 
 #include "GSplatAsset.h"
 
-#include "GaussianSplatComponent.generated.h"
+#include "GSplatComponent.generated.h"
 
 
 // athenea: a group of lamps baked into a cloud's light layers.

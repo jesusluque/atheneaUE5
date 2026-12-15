@@ -25,6 +25,9 @@ plugin is in `operations.md`; how the code is laid out, in `development.md`.
 15. [Media of gaussians](#15-media-of-gaussians-9-nov)
 16. [Sequences](#16-sequences-9-nov)
 17. [The rest of athenea's gaussians](#17-the-rest-of-atheneas-gaussians-11-nov)
+18. [A skinned cloud's harmonics, and a .athc's source antialiasing](#18-a-skinned-clouds-harmonics-and-a-athcs-source-antialiasing-13-nov)
+19. [The splats' depth for what is drawn after them, and UE 5.9 read](#19-the-splats-depth-for-what-is-drawn-after-them-and-ue-59-read-11-dec)
+20. [Built against UE 5.9](#20-built-against-ue-59-15-dec)
 
 ## 1. The fork and where it runs
 
@@ -547,7 +550,6 @@ are decoded only as the splats' parents.
   compact tier (the merged levels of kind 0, the zonal transfer and the skin
   are read, §17).
 - **Other formats.** `.athv` (HEVC video), `.athl` (the web's light layers),
-  an `.athz`'s layer K;
   an SPZ's coordinate-system extension; a glTF node's transform, more than one
   gaussian primitive, sparse accessors and `EXT_meshopt_compression`.
 - **The ParticleField's transform** (a rotation would have to turn the
@@ -1023,3 +1025,144 @@ Not done here: chunk streaming and `.athv`.
   capture. `IsSplatShown` now also asks the view's `HiddenPrimitives` and
   `ShowOnlyPrimitives` by the proxy's primitive id; the raster pass already
   skips a proxy it refuses. `Athenea.Frame.ShowOnly`: mean 0 -> 29.7.
+
+## 19. The splats' depth for what is drawn after them, and UE 5.9 read (11 Dec)
+
+**What there was.** The relit route writes a velocity a splat (the object's
+motion in it), weighted by alpha, and its depth into the GBuffer. The unlit
+route, front to back (the default), kept the nearest splat's depth that
+covers a pixel by more than a fiftieth and made the scene's velocity from it
+-- the camera's motion alone -- and only under a temporal anti-aliasing; it
+wrote no depth, so depth of field and everything else after the splats saw
+the background behind them. The ghosting and streaks of 8 Nov (operations,
+Movie Render Queue) were measured before the front-to-back route and have not
+been measured again.
+
+**What is added**, both off by default, so a frame is what it was:
+
+- `r.Gaussians.Athenea.DepthWrite` 1: the nearest showing splat's depth
+  written into the scene's depth before post-processing (`GSFrontDepthPS`).
+- `r.Gaussians.Athenea.FrontDepth` 1: that depth picked stochastically -- a
+  splat gives it as often as it covers the pixel, by a number a pixel a frame
+  turned by the splat's own depth -- for a temporal filter to average, in
+  place of the fixed fiftieth.
+- The velocity from that depth is written under motion blur too, not only
+  under a temporal anti-aliasing.
+
+The idea of a stochastic depth, and of an expected one (which the relit route
+already is), for blended splats comes from reading Epic's `GaussianSplat`
+plugin in UE 5.9 (research's report of 11 Dec); nothing of its code is here.
+
+**Checked.** `Athenea.Frame.Depth` (development §7): the surfel fixture
+through a lens focused far away blurs only with the write (mean 4.4 steps,
+p99 71 between the two frames). The other tests are unchanged: 17 headless,
+surfels 3.49 steps, sparrow 11.1, skinned 0.001, show-only 29.7 (RTX 3070).
+
+**Measured** (RTX 3070 Laptop, Movie Render Queue, the garden at 768 x 768,
+colour over the cloud's region against the same frames with no temporal
+anti-aliasing and 8 spatial samples):
+
+| Orbit | TSR | TSR again | + DepthWrite | + FrontDepth 1 |
+|---|---|---|---|---|
+| 3.75 degrees a frame (96 frames) | 35.27 dB | | 35.25 | 35.26 |
+| 15 degrees a frame (24 frames) | 35.07 dB | 35.10 | 35.16 | 35.14 |
+
+TSR does not ghost the front-to-back route, and neither variable changes it:
+two renders of the same setting are 52 dB apart, one with the write 51 dB
+from one without. Motion blur is another matter: at 15 degrees a frame
+without the write it streaks the still background's depth across the cloud
+(13.8 dB from the unblurred reference), with it the blur stays on the splats
+(23.9 dB; the reference has no blur, so the figure only says how far the
+streaks went). So `setup_mrq.py` sets DepthWrite in its modes with motion
+blur, and the default stays 0 until its cost is known.
+
+**The cost.** The town's flight at the defaults under a 30 fps cap: GPU frame
+13.28 ms median, raster 3.87 ms, as 1.3 was (13.4 to 14.5); with the
+iteration's last build, 13.05 and 3.78 (12 Dec, ending at 1365 MHz). With the write
+the laptop throttled before the flight ended (780 MHz, 86 to 87 C), so the
+flight was timed again under a 12 fps cap and 500 frames, which keeps it
+under 80 C; there the GPU lowers its clock until a frame fills its time, and
+what holds from run to run is the raster's time over the prepass's:
+
+| | Raster / prepass | Runs |
+|---|---|---|
+| Defaults (no second target) | 0.95 | 0.95, 0.95, 0.95 |
+| DepthWrite 1, nearest depth in 32 bits | 1.48 | 1.49, 1.48 |
+| DepthWrite 1, nearest depth in 16 bits | 1.30 | 1.30, 1.30 |
+
+The second target cost the raster 56 %, some 2 ms of the flight's 3.9; kept
+in 16 bits (`PF_R16F`) it costs 36 %. A half float's step is a thousandth of
+the depth -- 10 cm at 100 m -- which is finer than what reads it needs (a
+velocity, a circle of confusion, a blur), and `Athenea.Frame.Depth` gives the
+same figure with it, as TSR on the fast orbit does (35.06 dB). The same target is what the velocity under TSR is made
+from, so a TSR frame is cheaper by as much. The default stays 0: a third of
+the raster is too much to spend where nothing reads the depth. Not done: the
+write turned on by itself when motion blur is; a splat's own motion (a moving
+actor, a skinned cloud, a sequence) in the unlit route's velocity; an
+expected depth there.
+
+**UE 5.9, read and not built** (Epic's `5.9` branch at 6f69c116 against
+`5.8`; nothing was compiled, no 5.9 is installed yet). The view extension's
+hooks the plugin overrides keep their signatures (5.9 adds one before
+translucency); `FViewInfo::GetSceneTextures`, `SubstrateViewData`,
+`FScene::SkyLight` and the directional lights are where they were; the
+Substrate base pass's parameters and the HZB's, which the plugin mirrors by
+hand, did not change; the engine shaders it includes changed only in their
+header comment. `FViewMatrices::GetProjectionMatrix` and `GetViewMatrix`,
+deprecated in 5.8, are replaced here by `GetViewToClip` and `GetWorldToView`.
+The vertex factory's primitive-id stream flags, which 5.9 renames, are not
+used. Epic's importer claims `.ply` and `.spz` at the default priority plus
+one; this plugin's factory is at plus ten. What is left can only be found by
+building: the render graph's and the shader compiler's own changes, UHT, and
+USDCore's OpenUSD.
+
+## 20. Built against UE 5.9 (15 Dec)
+
+UE 5.9.0 (launcher build, changelist 61469031) sits beside 5.8.4 on the
+Windows machine. The same source builds on both; branch `ue59`.
+
+**What the build asked for.** Two things, and neither was in the read of 11
+Dec (§19), which said the vertex factory's primitive-id flags were not used:
+they were.
+
+- **The component's header.** UE 5.9's own `GaussianSplat` plugin has a
+  `GaussianSplatComponent.h`, and UHT refuses two headers with one name even
+  when that plugin is off. Ours is now `GSplatComponent.h` (and its `.cpp`).
+  The classes keep their names.
+- **The vertex factory.** `EVertexFactoryFlags::SupportsPrimitiveIdStream` is
+  `SupportsGPUScene` in 5.9, the type is asked `SupportsGPUScene(FeatureLevel)`
+  in place of `SupportsPrimitiveIdStream()`, `AddPrimitiveIdStreamElement`
+  lost its mobile attribute index, and `UseGPUScene` is deprecated with
+  nothing in its place. Three macros behind `UE_VERSION_OLDER_THAN(5, 9, 0)`
+  choose; nothing else in the plugin knows the version.
+
+Nothing else: the render graph, the shader compiler, UHT's other rules and
+USDCore built and ran as they were.
+
+**Checked on 5.9.** A clean `RunUAT BuildPlugin` with no warning of the
+plugin's; the 17 `Athenea.*` tests without a GPU; the five `Athenea.Frame.*`
+tests on the RTX 3070 with 5.8's figures (ShowOnly 29.701, SkinnedTurned
+31.842 and 0.001 posed, SparrowSky 11.110, Surfels 3.490; Depth 4.445 where
+5.8 gave 4.379). The assets were the ones saved by 5.8. The same source still
+builds in 5.8 with no warning.
+
+**Beside Epic's plugin.** With `GaussianSplat` enabled in the same project the
+build, the 17 tests and the five frame tests give the same results. Both
+plugins declare `UGaussianSplatComponent` and `AGaussianSplatActor`; they live
+in different modules (`/Script/Gaussians` and `/Script/GaussianSplat`) and the
+engine accepts that, but Python does not tell them apart: it warns that
+`unreal.GaussianSplatActor` and `unreal.GaussianSplatComponent` are two
+classes with one name, and the scripts in `Tools/athenea` use those names.
+Not decided: a `ScriptName` of our own for the two classes (it would change
+the name in 5.8 as well and every script with it), or the classes renamed
+with a redirect. Not tried: importing a `.ply` with both factories on, a level
+holding both plugins' actors, and Epic's two extension points.
+
+**The town's flight, not settled.** At 12 fps over 500 frames (the method of
+§19) the GPU frame is 27.30 ms in 5.9 where 5.8 gave 26.75 to 27.16, with the
+time moved inside it: culling 3.52 ms from 5.4, the prepass 10.11 from 9.2 to
+9.3, the raster 10.29 from 8.7 to 8.9 (raster over prepass 1.02 from 0.95).
+That is one run, the one that also compiled the shaders. The run at 30 fps
+ended at 780 MHz and 87 °C with 30.3 ms, which says nothing: the machine
+idled at 75 °C that afternoon. The two engines have to be flown one after the
+other on a cool machine before 5.9 is called as fast as 5.8.

@@ -3,7 +3,7 @@
 
 #include "GSplatActorFactory.h"
 
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 
 
 UGSplatActorFactory::UGSplatActorFactory()

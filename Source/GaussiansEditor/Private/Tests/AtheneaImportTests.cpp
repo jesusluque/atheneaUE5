@@ -26,10 +26,12 @@
 #include "Engine/SceneCapture2D.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "TextureResource.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "ImageUtils.h"
-#include "GaussianSplatComponent.h"
+#include "GSplatComponent.h"
 #include "GSFrameCompare.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
@@ -979,6 +981,96 @@ bool FAtheneaFrameShowOnly::RunTest(const FString& Parameters)
 		{
 			Gone->Destroy();
 		}
+		return true;
+	}));
+	return true;
+}
+
+// THE SPLATS' DEPTH IN THE SCENE'S (r.Gaussians.Athenea.DepthWrite). The
+// surfel fixture drawn through a lens focused half a kilometre away: without
+// the write the discs' pixels keep the far background's depth, as the unlit
+// splats write none, and stay sharp; with it they are two metres from a lens
+// that is not focused on them, and blur. (A capture of the scene's depth
+// itself would not show it: one without post-processing draws no unlit splat.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAtheneaFrameDepth, "Athenea.Frame.Depth",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FAtheneaFrameDepth::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender() || !GEditor)
+	{
+		AddInfo(TEXT("no GPU to draw on (-nullrhi): Athenea.Frame.Depth skipped."));
+		return true;
+	}
+	const FString Fixture = AtheneaTests::Find(*this, TEXT("surfels.usda"));
+	IConsoleVariable* DepthWrite = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Gaussians.Athenea.DepthWrite"));
+	if (Fixture.IsEmpty() || !TestNotNull(TEXT("r.Gaussians.Athenea.DepthWrite exists"), DepthWrite))
+	{
+		return true;
+	}
+	UGSplatAsset* Asset = NewObject<UGSplatAsset>(GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("surfels.usda imports"), AtheneaTests::Import(Fixture, Asset->Splats)))
+	{
+		return false;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	AGaussianSplatActor* Actor = World->SpawnActor<AGaussianSplatActor>();
+	Actor->GaussianSplatComponent->GaussianSplatAsset = Asset;
+	Actor->GaussianSplatComponent->MarkRenderStateDirty();
+
+	// The Surfels test's camera: the fixture's centre (0, 0, 40) cm, 80 its
+	// widest half extent, the discs about two metres away.
+	const FVector Target(0.0, 0.0, 40.0);
+	const FVector Eye = Target + FVector(-2.8 * 80.0, 0.0, 0.6 * 80.0);
+	UTextureRenderTarget2D* Frame = nullptr;
+	ASceneCapture2D* Capture = AtheneaTests::NeutralCapture(World, Actor, Eye, Target, Frame);
+	USceneCaptureComponent2D* Camera = Capture->GetCaptureComponent2D();
+	Camera->ShowFlags.SetDepthOfField(true);
+	FPostProcessSettings& Post = Camera->PostProcessSettings;
+	Post.bOverride_DepthOfFieldFocalDistance = true;
+	Post.DepthOfFieldFocalDistance = 50000.0f;
+	Post.bOverride_DepthOfFieldFstop = true;
+	Post.DepthOfFieldFstop = 1.0f;
+	Post.bOverride_DepthOfFieldSensorWidth = true;
+	Post.DepthOfFieldSensorWidth = 144.0f;
+
+	const int32 Before = DepthWrite->GetInt();
+	DepthWrite->Set(0, ECVF_SetByCode);
+	TSharedRef<int32> Frames = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Camera, Frames]()
+	{
+		Camera->CaptureScene();
+		return ++(*Frames) >= 60;
+	}));
+	TSharedRef<TObjectPtr<UTexture2D>> Reference = MakeShared<TObjectPtr<UTexture2D>>(nullptr);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([World, Frame, Reference, DepthWrite, Frames]()
+	{
+		UKismetRenderingLibrary::ExportRenderTarget(World, Frame, AtheneaTests::Folder(), TEXT("depth_unwritten_frame_test.png"));
+		*Reference = FImageUtils::ImportFileAsTexture2D(FPaths::Combine(AtheneaTests::Folder(), TEXT("depth_unwritten_frame_test.png")));
+		if (*Reference)
+		{
+			(*Reference)->SRGB = false;
+			(*Reference)->UpdateResource();
+		}
+		DepthWrite->Set(1, ECVF_SetByCode);
+		*Frames = 0;
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Camera, Frames]()
+	{
+		Camera->CaptureScene();
+		return ++(*Frames) >= 60;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, World, Frame, Reference, DepthWrite, Before, Actor, Capture]()
+	{
+		UKismetRenderingLibrary::ExportRenderTarget(World, Frame, AtheneaTests::Folder(), TEXT("depth_written_frame_test.png"));
+		const Gaussians::FFrameCompare C = *Reference ? Gaussians::CompareFrames(Frame, *Reference) : Gaussians::FFrameCompare{};
+		DepthWrite->Set(Before, ECVF_SetByCode);
+		const FString Line = FString::Printf(TEXT("the fixture out of focus with its depth written against without: mean %.3f, p99 %u, max %u steps"), C.Mean, C.P99, C.Max);
+		AddInfo(Line);
+		UE_LOG(LogTemp, Display, TEXT("athenea: %s"), *Line);
+		TestTrue(TEXT("with DepthWrite the lens finds the discs where they are"), C.bValid && C.Mean > 1.0);
+		Actor->Destroy();
+		Capture->Destroy();
 		return true;
 	}));
 	return true;

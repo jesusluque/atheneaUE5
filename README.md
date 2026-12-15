@@ -1,13 +1,13 @@
 <h1 align="center">atheneaUE5</h1>
 
 <p align="center">
-  <b>Gaussian splats in Unreal Engine 5.8, at the scale of a town.</b><br>
+  <b>Gaussian splats in Unreal Engine 5.8 and 5.9, at the scale of a town.</b><br>
   athenea's clouds, formats and levels of detail, built on <a href="https://github.com/CoSTAR-National-Lab/starlightgs">StarLightGS</a>.
 </p>
 
 <p align="center">
   <a href="https://github.com/jesusluque/atheneaUE5/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/jesusluque/atheneaUE5?label=release"></a>
-  <img alt="Unreal Engine 5.8" src="https://img.shields.io/badge/Unreal%20Engine-5.8-0E1128">
+  <img alt="Unreal Engine 5.8 and 5.9" src="https://img.shields.io/badge/Unreal%20Engine-5.8%20%7C%205.9-0E1128">
   <img alt="Win64, DirectX 12" src="https://img.shields.io/badge/Win64-DirectX%2012%20%C2%B7%20SM6-0078D4">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/licence-MIT-green"></a>
 </p>
@@ -28,7 +28,7 @@ with no proxy geometry. Its README is kept [at the end of this page](#starlightg
 This fork brings to it what [athenea](https://github.com/jesusluque/athenea)
 draws: its file formats, its relightable (TX) clouds, its levels of detail
 and its media of gaussians, checked against athenea's own renderer, and
-ported to Unreal Engine 5.8.
+ported to Unreal Engine 5.8 and 5.9.
 
 ## What it adds
 
@@ -78,6 +78,24 @@ RTX 3070 Laptop (8 GB), GPU time a frame:
 ([castellano](Docs/athenea/tutorial-large-scene.es.md)) takes it from the
 capture to a level in the editor: converting to `.athc`, importing, placing
 the parts, and the console variables that make it fit.
+
+## New in 1.4
+
+- **The splats' depth for what is drawn after them.**
+  `r.Gaussians.Athenea.DepthWrite 1` writes the unlit splats' depth into the
+  scene's before post-processing: depth of field focuses on them and motion
+  blur blurs them where they are, instead of dragging streaks across the
+  frame. `setup_mrq.py` sets it in its motion-blur modes. Off by default
+  ([decisions §19](Docs/athenea/decisions.md)).
+- **Temporal anti-aliasing measured again.** With the front-to-back route's
+  velocity, TSR on a camera turning 15 degrees a frame is 35 dB from the
+  frames with no temporal anti-aliasing, as it is turning slowly.
+- **Unreal Engine 5.9.** The same source builds on 5.8.4 and 5.9.0, with a
+  package for each. On 5.9 the automation and frame tests give 5.8's
+  figures, also with Epic's own `GaussianSplat` plugin enabled beside this
+  one. The town flight's timing on 5.9 has not yet been compared with 5.8's
+  ([decisions §20](Docs/athenea/decisions.md)).
+- **No deprecated engine calls** left in the build on either engine.
 
 ## New in 1.3
 
@@ -149,7 +167,7 @@ Test and capture scripts are in [`Tools/athenea`](Tools/athenea).
 
 ## Requirements and licence
 
-Unreal Engine 5.8.4, Win64, DirectX 12 with shader model 6 only. Windows is
+Unreal Engine 5.8.4 or 5.9.0, Win64, DirectX 12 with shader model 6 only. Windows is
 the only platform built so far.
 
 MIT, StarLightGS's and this fork's alike: [`LICENSE`](LICENSE) carries both
